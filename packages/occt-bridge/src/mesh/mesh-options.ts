@@ -6,6 +6,7 @@
  */
 
 import type { OC } from '../bridge/bridge-types.js';
+import { someShapeFace } from '../topology/shape-explorers.js';
 
 /**
  * Options for mesh, including linear deflection and angular deflection.
@@ -76,21 +77,11 @@ function cleanExistingTriangulation(oc: OC, shape: unknown): void {
  * Returns the shape data required by the current operation.
  */
 function shapeHasCurvedOrFilletFaces(oc: OC, shape: unknown): boolean {
-  const explorer = new oc.TopExp_Explorer_2(
+  return someShapeFace(
+    oc,
     shape,
-    oc.TopAbs_ShapeEnum.TopAbs_FACE,
-    oc.TopAbs_ShapeEnum.TopAbs_SHAPE,
+    (face) => isCurvedFace(oc, face) || isLikelyFilletFace(face),
   );
-  try {
-    while (explorer.More()) {
-      const face = oc.TopoDS.Face_1(explorer.Current());
-      if (isCurvedFace(oc, face) || isLikelyFilletFace(face)) return true;
-      explorer.Next();
-    }
-  } finally {
-    explorer.delete?.();
-  }
-  return false;
 }
 
 /**

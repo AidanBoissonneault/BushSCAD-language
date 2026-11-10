@@ -289,7 +289,6 @@ function visibleFaces(
       if (projected.dot > 0.01) faces.push(projected);
       else unknownNormalFaces.push(projected);
     }
-    face.delete?.();
   });
   if (faces.length > 0) return frontmostFaces(faces);
   return unknownNormalFaces.length > 0
