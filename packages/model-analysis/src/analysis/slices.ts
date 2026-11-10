@@ -7,8 +7,21 @@
 
 import type { MeshData } from '@bushscad/ir';
 import type { Bounds3, SliceSample, SliceWarning } from '../types/types.js';
-import { meshKey, triangles } from './meshAccess.js';
-import { add, scale, type Vec3 } from '../types/vector.js';
+import { meshKey } from './meshAccess.js';
+
+/** Running bounds and centroid totals for one horizontal slice. */
+type SliceAccumulator = {
+  minX: number;
+  minY: number;
+  minZ: number;
+  maxX: number;
+  maxY: number;
+  maxZ: number;
+  sumX: number;
+  sumY: number;
+  sumZ: number;
+  pointCount: number;
+};
 
 /**
  * Samples horizontal sections through a mesh.
@@ -16,17 +29,135 @@ import { add, scale, type Vec3 } from '../types/vector.js';
  * or shifted centroids before they are obvious in a single shaded view.
  */
 export function analyzeSlices(mesh: MeshData, count = 9): SliceSample[] {
-  const keyTriangles = triangles(mesh);
-  const zValues = keyTriangles.flatMap((tri) => tri.map((point) => point[2]));
-  const minZ = Math.min(...zValues);
-  const maxZ = Math.max(...zValues);
+  const { minZ, maxZ } = indexedMeshZBounds(mesh);
   if (!Number.isFinite(minZ) || maxZ <= minZ) return [];
 
   return Array.from({ length: count }, (_, index) => {
     const z = minZ + ((maxZ - minZ) * (index + 1)) / (count + 1);
-    const points = keyTriangles.flatMap((tri) => intersectTriangleAtZ(tri, z));
-    return sampleFromPoints(z, points);
+    return sampleMeshAtZ(mesh, z);
   });
+}
+
+/** Reads indexed triangle bounds without allocating a second list of vertices. */
+function indexedMeshZBounds(mesh: MeshData): { minZ: number; maxZ: number } {
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (let offset = 0; offset + 2 < mesh.indices.length; offset += 3) {
+    for (let corner = 0; corner < 3; corner++) {
+      const vertexOffset = (mesh.indices[offset + corner] ?? 0) * 3 + 2;
+      const z = mesh.vertices[vertexOffset] ?? 0;
+      minZ = Math.min(minZ, z);
+      maxZ = Math.max(maxZ, z);
+    }
+  }
+  return { minZ, maxZ };
+}
+
+/** Accumulates one mesh section while visiting indexed triangles in place. */
+function sampleMeshAtZ(mesh: MeshData, z: number): SliceSample {
+  const accumulator: SliceAccumulator = {
+    minX: Infinity,
+    minY: Infinity,
+    minZ: Infinity,
+    maxX: -Infinity,
+    maxY: -Infinity,
+    maxZ: -Infinity,
+    sumX: 0,
+    sumY: 0,
+    sumZ: 0,
+    pointCount: 0,
+  };
+  for (let offset = 0; offset + 2 < mesh.indices.length; offset += 3) {
+    const a = mesh.indices[offset] ?? 0;
+    const b = mesh.indices[offset + 1] ?? 0;
+    const c = mesh.indices[offset + 2] ?? 0;
+    addIndexedIntersection(mesh, a, b, z, accumulator);
+    addIndexedIntersection(mesh, b, c, z, accumulator);
+    addIndexedIntersection(mesh, c, a, z, accumulator);
+  }
+  return sampleFromAccumulator(z, accumulator);
+}
+
+/** Adds an edge/plane intersection to bounds and centroid totals. */
+function addIndexedIntersection(
+  mesh: MeshData,
+  indexA: number,
+  indexB: number,
+  z: number,
+  accumulator: SliceAccumulator,
+): void {
+  const offsetA = indexA * 3;
+  const offsetB = indexB * 3;
+  const ax = mesh.vertices[offsetA] ?? 0;
+  const ay = mesh.vertices[offsetA + 1] ?? 0;
+  const az = mesh.vertices[offsetA + 2] ?? 0;
+  const bx = mesh.vertices[offsetB] ?? 0;
+  const by = mesh.vertices[offsetB + 1] ?? 0;
+  const bz = mesh.vertices[offsetB + 2] ?? 0;
+  const t = edgeIntersectionParameter(az, bz, z);
+  if (t === null) return;
+
+  const x = ax + (bx - ax) * t;
+  const y = ay + (by - ay) * t;
+  const pointZ = az + (bz - az) * t;
+  accumulator.minX = Math.min(accumulator.minX, x);
+  accumulator.minY = Math.min(accumulator.minY, y);
+  accumulator.minZ = Math.min(accumulator.minZ, pointZ);
+  accumulator.maxX = Math.max(accumulator.maxX, x);
+  accumulator.maxY = Math.max(accumulator.maxY, y);
+  accumulator.maxZ = Math.max(accumulator.maxZ, pointZ);
+  accumulator.sumX += x;
+  accumulator.sumY += y;
+  accumulator.sumZ += pointZ;
+  accumulator.pointCount += 1;
+}
+
+/** Returns the interpolation parameter only when an edge crosses the slice. */
+function edgeIntersectionParameter(
+  az: number,
+  bz: number,
+  z: number,
+): number | null {
+  const dzA = az - z;
+  const dzB = bz - z;
+  if ((dzA === 0 && dzB === 0) || dzA * dzB > 0) return null;
+  const denominator = bz - az;
+  if (Math.abs(denominator) <= 1e-8) return null;
+  const t = (z - az) / denominator;
+  return t < 0 || t > 1 ? null : t;
+}
+
+/** Builds the same bounds, centroid, and segment count as a collected point list. */
+function sampleFromAccumulator(
+  z: number,
+  accumulator: SliceAccumulator,
+): SliceSample {
+  if (accumulator.pointCount === 0) {
+    return {
+      z,
+      bounds: null,
+      centroid: null,
+      areaEstimate: 0,
+      contourSegments: 0,
+    };
+  }
+  const bounds: Bounds3 = {
+    min: [accumulator.minX, accumulator.minY, accumulator.minZ],
+    max: [accumulator.maxX, accumulator.maxY, accumulator.maxZ],
+  };
+  const inversePointCount = 1 / accumulator.pointCount;
+  return {
+    z,
+    bounds,
+    centroid: [
+      accumulator.sumX * inversePointCount,
+      accumulator.sumY * inversePointCount,
+      accumulator.sumZ * inversePointCount,
+    ],
+    areaEstimate:
+      (bounds.max[0] - bounds.min[0]) * (bounds.max[1] - bounds.min[1]),
+    contourSegments: Math.floor(accumulator.pointCount / 2),
+  };
 }
 
 /**
@@ -52,73 +183,4 @@ export function sliceWarnings(
     }
   }
   return warnings;
-}
-
-/**
- * Handles intersect triangle at z in the analysis flow.
- */
-function intersectTriangleAtZ(tri: [Vec3, Vec3, Vec3], z: number): Vec3[] {
-  const points: Vec3[] = [];
-  addIntersection(points, tri[0], tri[1], z);
-  addIntersection(points, tri[1], tri[2], z);
-  addIntersection(points, tri[2], tri[0], z);
-  return points;
-}
-
-/**
- * Adds intersection to its owning collection.
- */
-function addIntersection(points: Vec3[], a: Vec3, b: Vec3, z: number): void {
-  const dzA = a[2] - z;
-  const dzB = b[2] - z;
-  if (dzA === 0 && dzB === 0) return;
-  if (dzA * dzB > 0) return;
-  const denom = b[2] - a[2];
-  if (Math.abs(denom) <= 1e-8) return;
-  const t = (z - a[2]) / denom;
-  if (t < 0 || t > 1) return;
-  points.push(add(a, scale([b[0] - a[0], b[1] - a[1], b[2] - a[2]], t)));
-}
-
-/**
- * Handles sample from points in the analysis flow.
- */
-function sampleFromPoints(z: number, points: Vec3[]): SliceSample {
-  if (points.length === 0) {
-    return {
-      z,
-      bounds: null,
-      centroid: null,
-      areaEstimate: 0,
-      contourSegments: 0,
-    };
-  }
-  const bounds = boundsFromPoints(points);
-  const centroid = scale(
-    points.reduce<Vec3>((sum, point) => add(sum, point), [0, 0, 0]),
-    1 / points.length,
-  );
-  return {
-    z,
-    bounds,
-    centroid,
-    areaEstimate:
-      (bounds.max[0] - bounds.min[0]) * (bounds.max[1] - bounds.min[1]),
-    contourSegments: Math.floor(points.length / 2),
-  };
-}
-
-/**
- * Calculates the bounds of the supplied geometry.
- */
-function boundsFromPoints(points: Vec3[]): Bounds3 {
-  const min: Vec3 = [Infinity, Infinity, Infinity];
-  const max: Vec3 = [-Infinity, -Infinity, -Infinity];
-  for (const point of points) {
-    for (let axis = 0; axis < 3; axis++) {
-      min[axis] = Math.min(min[axis], point[axis]);
-      max[axis] = Math.max(max[axis], point[axis]);
-    }
-  }
-  return { min, max };
 }

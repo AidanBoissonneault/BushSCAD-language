@@ -11,6 +11,7 @@ import { computeMeshMetrics } from '../../src/analysis/meshMetrics.js';
 import { analyzeTopology } from '../../src/analysis/topology.js';
 import { compareMeshes } from '../../src/comparison/compare.js';
 import { analyzeMeshes } from '../../src/analysis/analyzeMesh.js';
+import { analyzeSlices } from '../../src/analysis/slices.js';
 
 describe('model mesh analysis', () => {
   it('computes bounds, area, and volume for a tetrahedron', () => {
@@ -40,6 +41,14 @@ describe('model mesh analysis', () => {
     expect(comparison).toHaveLength(1);
     expect(comparison[0]?.surfaceAreaDelta).toBeGreaterThan(0);
     expect(comparison[0]?.dimensionDeltas[0]).toBe(1);
+  });
+
+  it('samples highly detailed meshes without spreading their vertices onto the call stack', () => {
+    const samples = analyzeSlices(repeatedTriangleMesh(50_000));
+
+    expect(samples).toHaveLength(9);
+    expect(samples[0]?.contourSegments).toBe(50_000);
+    expect(samples[0]?.areaEstimate).toBeGreaterThan(0);
   });
 });
 
@@ -95,4 +104,22 @@ function twoSquares(): MeshData {
     [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 3, 0, 0, 4, 0, 0, 4, 1, 0, 3, 1, 0],
     [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
   );
+}
+
+/** Builds repeated triangles with an index buffer larger than spread-call limits. */
+function repeatedTriangleMesh(triangleCount: number): MeshData {
+  const indices = new Uint32Array(triangleCount * 3);
+  for (let offset = 0; offset < indices.length; offset += 3) {
+    indices[offset] = 0;
+    indices[offset + 1] = 1;
+    indices[offset + 2] = 2;
+  }
+  return {
+    partName: 'detailed',
+    bodyName: 'repeated-faces',
+    color: '#94a3b8',
+    vertices: new Float32Array([0, 0, 0, 1, 0, 1, 0, 1, 1]),
+    normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+    indices,
+  };
 }
