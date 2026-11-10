@@ -43,7 +43,7 @@ export function computeMeshMetrics(mesh: MeshData): BasicMeshMetrics {
   for (const [a, b, c] of triangles(mesh)) {
     const areaVector = cross(subtract(b, a), subtract(c, a));
     const area = length(areaVector) / 2;
-    if (area <= 1e-8) degenerateTriangles++;
+    if (area === 0) degenerateTriangles++;
     surfaceArea += area;
     signedVolume += dot(a, cross(b, c)) / 6;
   }

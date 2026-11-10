@@ -117,9 +117,29 @@ describe('buildRadialStations', () => {
       sections: 4,
     });
 
-    expect(eased.at(-2)?.rotDeg).toBeCloseTo(177.3, 5);
-    expect(bezier.at(-2)?.rotDeg).toBeCloseTo(177.3, 5);
+    expect(eased.at(-2)?.rotDeg).toBeCloseTo(157.5, 5);
+    expect(bezier.at(-2)?.rotDeg).toBeCloseTo(157.5, 5);
     expect(eased.at(-1)?.rotDeg).toBe(180);
     expect(bezier.at(-1)?.rotDeg).toBe(180);
+  });
+
+  it('keeps an automatic high-detail pre-cap section separated from its neighbors', () => {
+    const stations = buildRadialStations({
+      angleDeg: 270,
+      lengthMm: 30,
+      curve: { kind: 'cubic-bezier', x1: 0.2, y1: 0.8, x2: 0.4, y2: 1 },
+      direction: 'ccw',
+      startDeg: 0,
+      sections: null,
+    });
+
+    const finalGaps = stations.slice(-3).map((station, index, tail) =>
+      index === 0 ? null : station.rotDeg - (tail[index - 1]?.rotDeg ?? 0),
+    );
+    expect(stations.at(-2)?.rotDeg).toBeCloseTo(269.5, 8);
+    expect(finalGaps.filter((gap): gap is number => gap !== null)).toEqual([
+      expect.closeTo(0.5, 8),
+      expect.closeTo(0.5, 8),
+    ]);
   });
 });

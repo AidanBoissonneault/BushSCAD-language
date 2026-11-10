@@ -20,7 +20,7 @@ type RadialStation = {
 const MIN_STEP_TRANSITION_DEG = 2;
 const STEP_TRANSITION_FRACTION = 0.08;
 const STEP_PLATEAU_SLOPE = 0.12;
-const PRE_CAP_FRACTION = 0.985;
+const PRE_CAP_STEP_FRACTION = 0.5;
 
 /**
  * Generates distinct section poses for radial extrudes and cuts.
@@ -80,7 +80,7 @@ function stationParameters(
   } else if (curve.kind === 'step-end') {
     values.push(1 - stepTransitionU(angleDeg));
   } else if (curve.kind !== 'natural' && curve.kind !== 'linear') {
-    values.push(PRE_CAP_FRACTION);
+    values.push(1 - PRE_CAP_STEP_FRACTION / n);
   }
 
   return [...new Set(values)]

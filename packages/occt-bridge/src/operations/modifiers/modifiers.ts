@@ -2,14 +2,7 @@
 
 import { FuseBridge } from '../fuse/fuse.js';
 
-import type {
-  IROp,
-  IRFillet,
-  IRChamfer,
-  IRDraft,
-  OcctError,
-  ValidationResult,
-} from '@bushscad/ir';
+import type { IROp, IRDraft, OcctError, ValidationResult } from '@bushscad/ir';
 
 import { FaceLabelMap } from '../../topology/face-labels.js';
 
@@ -35,8 +28,9 @@ import {
 } from '../build-trace.js';
 
 import type {
+  EdgeSelection,
+  BlendModifierOp,
   GroupBuildState,
-  ModifierBodyGroup,
   ModifierOp,
   OC,
 } from '../../bridge/bridge-types.js';
@@ -184,87 +178,167 @@ export abstract class ModifiersBridge extends FuseBridge {
     replaceBody: (name: string, shape: OC) => void,
     recordValidation: (validation: ValidationResult) => void,
   ): void {
-    const groups: ModifierBodyGroup[] = [];
-    const byOwner = new Map<string, ModifierBodyGroup>();
+    this.applyDraftModifiers(ops, labelMap, ownerFor, replaceBody);
+    this.applyOrderedBlendModifiers(
+      state,
+      ops.filter(isBlendModifier),
+      labelMap,
+      ownerFor,
+      replaceBody,
+      recordValidation,
+    );
+  }
 
+  /** Groups draft operations by current owner before applying each draft phase. */
+  private applyDraftModifiers(
+    ops: ModifierOp[],
+    labelMap: FaceLabelMap,
+    ownerFor: (name: string) => string,
+    replaceBody: (name: string, shape: OC) => void,
+  ): void {
+    const draftGroups = new Map<string, IRDraft[]>();
     for (const op of ops) {
+      if (op.kind !== 'draft') continue;
       const parsed = parseFaceRef(op.target);
-      const shape = labelMap.getShape(parsed.objName);
-      if (!shape)
-        throw occtError(
-          `Unknown object '${parsed.objName}' for ${op.kind}`,
-          op.span,
-        );
-
+      assertModifierTarget(labelMap, op);
       const owner = ownerFor(parsed.objName);
-      let group = byOwner.get(owner);
-      if (!group) {
-        group = { owner, ops: [] };
-        byOwner.set(owner, group);
-        groups.push(group);
-      }
-      group.ops.push(op);
+      const drafts = draftGroups.get(owner) ?? [];
+      drafts.push(op);
+      draftGroups.set(owner, drafts);
     }
+    for (const [owner, drafts] of draftGroups)
+      this.applyDraftPhase(owner, drafts, labelMap, replaceBody);
+  }
 
-    for (const group of groups) {
-      const draftOps = group.ops.filter(
-        (op): op is IRDraft => op.kind === 'draft',
-      );
-      const chamferOps = group.ops.filter(
-        (op): op is IRChamfer => op.kind === 'chamfer',
-      );
-      const filletOps = group.ops.filter(
-        (op): op is IRFillet => op.kind === 'fillet',
-      );
-      const firstChamferIndex = group.ops.findIndex(
-        (op) => op.kind === 'chamfer',
-      );
-      const earlyFeatureFillets =
-        firstChamferIndex >= 0
-          ? filletOps.filter(
-              (op) =>
-                group.ops.indexOf(op) < firstChamferIndex &&
-                parseFaceRef(op.target).objName !== group.owner,
-            )
-          : [];
-      const remainingFillets =
-        earlyFeatureFillets.length > 0
-          ? filletOps.filter((op) => !earlyFeatureFillets.includes(op))
-          : filletOps;
-
-      this.applyDraftPhase(group.owner, draftOps, labelMap, replaceBody);
-      const earlyFeatureFilletSelections = this.applyBlendModifierPhase(
-        'fillet',
-        group.owner,
-        earlyFeatureFillets,
+  /** Applies fillet and chamfer calls in source order, preserving per-call batches. */
+  private applyOrderedBlendModifiers(
+    state: GroupBuildState,
+    blendOps: BlendModifierOp[],
+    labelMap: FaceLabelMap,
+    ownerFor: (name: string) => string,
+    replaceBody: (name: string, shape: OC) => void,
+    recordValidation: (validation: ValidationResult) => void,
+  ): void {
+    const featureFilletSelections = new Map<string, EdgeSelection[]>();
+    for (let index = 0; index < blendOps.length;) {
+      const result = this.applyBlendBatchAt(
+        state,
+        blendOps,
+        index,
+        featureFilletSelections,
         labelMap,
+        ownerFor,
         replaceBody,
         recordValidation,
-        state,
-        [],
       );
-      this.applyBlendModifierPhase(
-        'chamfer',
-        group.owner,
-        chamferOps,
-        labelMap,
-        replaceBody,
-        recordValidation,
-        state,
-        chamferOps.some((op) => parseFaceRef(op.target).objName !== group.owner)
-          ? earlyFeatureFilletSelections.map((selection) => selection.edge)
-          : [],
-      );
-      this.applyBlendModifierPhase(
-        'fillet',
-        group.owner,
-        remainingFillets,
-        labelMap,
-        replaceBody,
-        recordValidation,
-        state,
-        [],
-      );
+      index = result.nextIndex;
+      if (result.first.kind === 'fillet' && result.objectName !== result.owner)
+        featureFilletSelections.set(result.owner, [
+          ...(featureFilletSelections.get(result.owner) ?? []),
+          ...result.selections,
+        ]);
     }
   }
+
+  /** Applies one blend batch and returns the next unconsumed modifier index. */
+  private applyBlendBatchAt(
+    state: GroupBuildState,
+    blendOps: BlendModifierOp[],
+    index: number,
+    featureFilletSelections: Map<string, EdgeSelection[]>,
+    labelMap: FaceLabelMap,
+    ownerFor: (name: string) => string,
+    replaceBody: (name: string, shape: OC) => void,
+    recordValidation: (validation: ValidationResult) => void,
+  ): {
+    first: BlendModifierOp;
+    objectName: string;
+    owner: string;
+    nextIndex: number;
+    selections: EdgeSelection[];
+  } {
+    const first = blendOps[index];
+    if (!first)
+      throw new Error('Missing blend modifier at the requested index.');
+    const objectName = parseFaceRef(first.target).objName;
+    assertModifierTarget(labelMap, first);
+    const owner = ownerFor(objectName);
+    const { batch, nextIndex } = collectBlendBatch(
+      blendOps,
+      index,
+      first,
+      owner,
+      labelMap,
+      ownerFor,
+    );
+    const excludedEdges =
+      first.kind === 'chamfer' && objectName !== owner
+        ? (featureFilletSelections.get(owner) ?? []).map(
+            (selection) => selection.edge,
+          )
+        : [];
+    const selections = this.applyBlendModifierPhase(
+      first.kind,
+      owner,
+      batch,
+      labelMap,
+      replaceBody,
+      recordValidation,
+      state,
+      excludedEdges,
+    );
+    return { first, objectName, owner, nextIndex, selections };
+  }
+}
+
+/** Collects selectors that belong to the same authored multi-edge call. */
+function collectBlendBatch(
+  blendOps: BlendModifierOp[],
+  startIndex: number,
+  first: BlendModifierOp,
+  owner: string,
+  labelMap: FaceLabelMap,
+  ownerFor: (name: string) => string,
+): { batch: BlendModifierOp[]; nextIndex: number } {
+  const batch = [first];
+  let nextIndex = startIndex + 1;
+  while (first.modifierBatchId !== undefined) {
+    const next = blendOps[nextIndex];
+    if (!belongsToBlendBatch(next, first, owner, ownerFor)) break;
+    assertModifierTarget(labelMap, next);
+    batch.push(next);
+    nextIndex++;
+  }
+  return { batch, nextIndex };
+}
+
+/** Checks whether the next selector belongs to the active source call. */
+function belongsToBlendBatch(
+  next: BlendModifierOp | undefined,
+  first: BlendModifierOp,
+  owner: string,
+  ownerFor: (name: string) => string,
+): next is BlendModifierOp {
+  if (
+    !next ||
+    next.kind !== first.kind ||
+    next.modifierBatchId !== first.modifierBatchId
+  )
+    return false;
+  return ownerFor(parseFaceRef(next.target).objName) === owner;
+}
+
+/** Validates the named shape before any modifier uses its current topology. */
+function assertModifierTarget(labelMap: FaceLabelMap, op: ModifierOp): void {
+  const parsed = parseFaceRef(op.target);
+  if (!labelMap.getShape(parsed.objName))
+    throw occtError(
+      `Unknown object '${parsed.objName}' for ${op.kind}`,
+      op.span,
+    );
+}
+
+/** Narrows the modifier stream to operations with ordered edge blend semantics. */
+function isBlendModifier(op: ModifierOp): op is BlendModifierOp {
+  return op.kind === 'fillet' || op.kind === 'chamfer';
 }

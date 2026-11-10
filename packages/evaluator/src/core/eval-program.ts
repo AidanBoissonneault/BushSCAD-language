@@ -81,6 +81,7 @@ export function evaluate(
     interactionInvocations: [],
     errors: [],
     counter: { n: 0 },
+    modifierBatchCounter: { n: 0 },
     holeRecipes: new Map(),
     cutThreads: new Map(),
     refBases: new Map(),

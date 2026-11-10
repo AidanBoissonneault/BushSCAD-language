@@ -1,6 +1,6 @@
 # BushSCAD Language Reference
 
-**Version 0.5.0 - November 2026**
+**Version 0.6.0 - November 2026**
 
 This reference describes BushSCAD syntax and what each language feature does.
 
@@ -4871,11 +4871,11 @@ Geometric details - fillets, chamfers, shells, draft angles - refine existing ge
 | Detail    | Behaviour                                                                                      |
 | --------- | ---------------------------------------------------------------------------------------------- |
 | `shell`   | Executes immediately in declaration order. Operations after a shell see the hollowed geometry. |
-| `draft`   | Applies after geometry, before chamfers and fillets.                                           |
-| `chamfer` | Runs after drafts and before fillets.                                                          |
-| `fillet`  | Runs after drafts and chamfers.                                                                |
+| `draft`   | Applies at the end of its modifier run, before the run's fillet and chamfer calls.              |
+| `fillet`  | Executes in source order; later geometry and blend calls see its result.                       |
+| `chamfer` | Executes in source order; later geometry and blend calls see its result.                      |
 
-Drafts run first for each body. Chamfers generally follow drafts, then fillets. A cut-feature fillet may stay before a later body chamfer when that order preserves valid edges. Keep radii and offsets within the local geometry; an open-shell rim fillet should be smaller than the shell wall thickness.
+`fillet` and `chamfer` run where they are called, in their authored order. A following cut or other geometry operation sees the modified body, and each later blend resolves against the current topology. One call that selects multiple edges is applied as a single batch. Draft remains deferred until its modifier run is flushed and applies before the run's fillet and chamfer calls. Keep radii and offsets within the local geometry; an open-shell rim fillet should be smaller than the shell wall thickness.
 
 #### Details Inside a Component or Part
 
@@ -4894,7 +4894,7 @@ part plate {
     sketch label = word('INSIDE', size: 5, font: 'sans', align: center);
     obj label = cut(label, 0.5, @base.inner.front.center);
 
-    // Deferred finishing details - cross-kind order is planned by the backend
+    // These blend calls execute in this source order.
     fillet(@base.top.edges, 2);
     fillet(@base.top.front_edge, 3);
     chamfer(@base.bottom.edges, 1);

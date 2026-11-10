@@ -19,6 +19,24 @@ export function topologyCheck(
     }),
     { degenerate: 0, normals: 0, boundary: 0, nonManifold: 0, disconnected: 0 },
   );
+  const meshIssueLimits = expected.maxTopologyIssuesByMesh;
+  const meshKeys = new Set(analysis.meshes.map((mesh) => mesh.key));
+  const missingMeshKeys = meshIssueLimits
+    ? Object.keys(meshIssueLimits).filter((key) => !meshKeys.has(key))
+    : [];
+  const unbudgetedMeshKeys = meshIssueLimits
+    ? [...meshKeys].filter((key) => !Object.hasOwn(meshIssueLimits, key))
+    : [];
+  const perMeshFailures = analysis.meshes.flatMap((mesh) => {
+    const limits = meshIssueLimits?.[mesh.key];
+    if (!limits) return [];
+    return Object.entries(limits).flatMap(([issue, limit]) => {
+      const value = mesh.issues[issue as keyof typeof mesh.issues];
+      return value > (limit ?? 0)
+        ? [`${mesh.key}.${issue}=${value} exceeds ${limit}`]
+        : [];
+    });
+  });
   const passed =
     totals.degenerate <= maxIssue(expected, 'degenerateTriangles', 0) &&
     totals.normals <= maxIssue(expected, 'invalidNormals', 0) &&
@@ -36,8 +54,20 @@ export function topologyCheck(
         expected.allowDisconnectedComponents === true
           ? Number.POSITIVE_INFINITY
           : analysis.meshes.length,
-      );
-  return check(passed, 'Topology health', JSON.stringify(totals));
+      ) &&
+    perMeshFailures.length === 0 &&
+    missingMeshKeys.length === 0 &&
+    unbudgetedMeshKeys.length === 0;
+  return check(
+    passed,
+    'Topology health',
+    JSON.stringify({
+      totals,
+      perMeshFailures,
+      missingMeshKeys,
+      unbudgetedMeshKeys,
+    }),
+  );
 }
 
 /**

@@ -23,6 +23,8 @@ export type SuiteExpectation = {
   requiredChangedModifiers?: SuiteModifierEffect[];
   maxWarnings?: number;
   maxTopologyIssues?: Partial<MeshIssueSummary>;
+  /** Explicit issue ceilings keyed by stable analysis mesh key. */
+  maxTopologyIssuesByMesh?: Record<string, Partial<MeshIssueSummary>>;
   requiredMeshMetricDifferences?: SuiteMeshMetricDifference[];
   allowBoundaryEdges?: boolean;
   allowDisconnectedComponents?: boolean;

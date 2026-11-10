@@ -24,20 +24,43 @@ import type {
 } from '@bushscad/compiler/node';
 
 /**
- * Mesh dto, including part name, body name, color, uses default color, and material.
+ * Mesh dto, including presentation metadata and either compatibility arrays or packed geometry.
  */
-export type MeshDto = {
+type MeshDtoMetadata = {
   partName: string;
   bodyName?: string;
   color: string;
   usesDefaultColor?: boolean;
   material?: MaterialAppearance;
-  vertices: number[];
-  normals: number[];
-  indices: number[];
   isHardwareVisual?: boolean;
   hardwareKind?: 'bolt' | 'insert';
 };
+
+/** Compact same-host representation for large Float32/Uint32 mesh buffers. */
+export type PackedMeshGeometryDto = {
+  encoding: 'typed-array-native-v1';
+  vertexValueCount: number;
+  normalValueCount: number;
+  indexCount: number;
+  dataBase64: string;
+};
+
+/** Mesh geometry remains arrays for small legacy payloads and is packed at scale. */
+export type MeshDto = MeshDtoMetadata &
+  (
+    | {
+        vertices: number[];
+        normals: number[];
+        indices: number[];
+        packedGeometry?: never;
+      }
+    | {
+        packedGeometry: PackedMeshGeometryDto;
+        vertices?: never;
+        normals?: never;
+        indices?: never;
+      }
+  );
 
 /**
  * Buffer dto, including name and encoded geometry data.

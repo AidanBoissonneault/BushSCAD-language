@@ -68,6 +68,8 @@ export type MeshAnalysis = {
   surfaceArea: number;
   signedVolume: number;
   issues: MeshIssueSummary;
+  /** Scale-aware tolerance used to join face-local Float32 vertices for topology metrics. */
+  topologyWeldToleranceMm?: number;
   slices: SliceSample[];
 };
 

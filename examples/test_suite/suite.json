@@ -44,9 +44,22 @@
           }
         ],
         "maxWarnings": 20,
-        "maxTopologyIssues": { "degenerateTriangles": 8 },
-        "allowBoundaryEdges": true,
-        "allowDisconnectedComponents": true
+        "maxTopologyIssues": {
+          "degenerateTriangles": 8,
+          "invalidNormals": 0,
+          "boundaryEdges": 0,
+          "nonManifoldEdges": 0,
+          "disconnectedComponents": 3
+        },
+        "maxTopologyIssuesByMesh": {
+          "core_control_flow:core_control_flow": {
+            "degenerateTriangles": 8,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 3
+          }
+        }
       }
     },
     {
@@ -84,8 +97,22 @@
         "requiredOperations": ["part", "sketch", "extrude"],
         "requiredChangedOperations": ["extrude"],
         "maxWarnings": 20,
-        "allowBoundaryEdges": true,
-        "allowDisconnectedComponents": true
+        "maxTopologyIssues": {
+          "degenerateTriangles": 0,
+          "invalidNormals": 0,
+          "boundaryEdges": 0,
+          "nonManifoldEdges": 0,
+          "disconnectedComponents": 16
+        },
+        "maxTopologyIssuesByMesh": {
+          "sketch_primitives:sketch_primitives": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 16
+          }
+        }
       }
     },
     {
@@ -109,8 +136,22 @@
         "requiredOperations": ["sketch", "extrude"],
         "requiredChangedOperations": ["extrude"],
         "maxWarnings": 20,
-        "allowBoundaryEdges": true,
-        "allowDisconnectedComponents": true
+        "maxTopologyIssues": {
+          "degenerateTriangles": 0,
+          "invalidNormals": 0,
+          "boundaryEdges": 0,
+          "nonManifoldEdges": 0,
+          "disconnectedComponents": 5
+        },
+        "maxTopologyIssuesByMesh": {
+          "constrained_sketches:constrained_sketches": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 5
+          }
+        }
       }
     },
     {
@@ -161,9 +202,43 @@
           "thread"
         ],
         "maxWarnings": 20,
-        "maxTopologyIssues": { "degenerateTriangles": 2500 },
-        "allowBoundaryEdges": true,
-        "allowDisconnectedComponents": true
+        "maxTopologyIssues": {
+          "degenerateTriangles": 8,
+          "invalidNormals": 0,
+          "boundaryEdges": 74,
+          "nonManifoldEdges": 63,
+          "disconnectedComponents": 15
+        },
+        "maxTopologyIssuesByMesh": {
+          "solid_operations:solid_operations": {
+            "degenerateTriangles": 1,
+            "invalidNormals": 0,
+            "boundaryEdges": 74,
+            "nonManifoldEdges": 63,
+            "disconnectedComponents": 1
+          },
+          "shelled_detail:shelled_detail": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "threaded_detail:threaded_detail": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "direct_primitives:direct_primitives": {
+            "degenerateTriangles": 7,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 12
+          }
+        }
       }
     },
     {
@@ -186,8 +261,36 @@
         "requiredOperations": ["revolve", "loft"],
         "requiredChangedOperations": ["revolve", "loft"],
         "maxWarnings": 20,
-        "allowBoundaryEdges": true,
-        "allowDisconnectedComponents": true
+        "maxTopologyIssues": {
+          "degenerateTriangles": 0,
+          "invalidNormals": 0,
+          "boundaryEdges": 0,
+          "nonManifoldEdges": 0,
+          "disconnectedComponents": 3
+        },
+        "maxTopologyIssuesByMesh": {
+          "revolved_profile:revolved_profile": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "lofted_profile:lofted_profile": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "wrapped_features:wrapped_features": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          }
+        }
       }
     },
     {
@@ -219,8 +322,29 @@
           "radial_cut"
         ],
         "maxWarnings": 20,
-        "allowBoundaryEdges": true,
-        "allowDisconnectedComponents": true
+        "maxTopologyIssues": {
+          "degenerateTriangles": 0,
+          "invalidNormals": 0,
+          "boundaryEdges": 0,
+          "nonManifoldEdges": 0,
+          "disconnectedComponents": 2
+        },
+        "maxTopologyIssuesByMesh": {
+          "sweep_models:sweep_models": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "radial_models:radial_models": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          }
+        }
       }
     },
     {
@@ -265,9 +389,78 @@
           }
         ],
         "maxWarnings": 20,
-        "maxTopologyIssues": { "degenerateTriangles": 16 },
-        "allowBoundaryEdges": true,
-        "allowDisconnectedComponents": true
+        "maxTopologyIssues": {
+          "degenerateTriangles": 16,
+          "invalidNormals": 0,
+          "boundaryEdges": 0,
+          "nonManifoldEdges": 0,
+          "disconnectedComponents": 10
+        },
+        "maxTopologyIssuesByMesh": {
+          "named_edge_selector:named_edge_selector": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "explicit_group_selector:explicit_group_selector": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "variable_selector:variable_selector": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "wildcard_selector:wildcard_selector": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "tagged_corner_selector:tagged_corner_selector": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "generated_array_selector:generated_array_selector": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 2
+          },
+          "qualified_surfaces:qualified_surfaces": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "object_edges_selector:object_edges_selector": {
+            "degenerateTriangles": 8,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "inferred_object_edges_selector:inferred_object_edges_selector": {
+            "degenerateTriangles": 8,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          }
+        }
       }
     },
     {
@@ -304,8 +497,71 @@
             "minimumDifference": 1
           }
         ],
-        "allowBoundaryEdges": true,
-        "allowDisconnectedComponents": true
+        "maxTopologyIssues": {
+          "degenerateTriangles": 0,
+          "invalidNormals": 0,
+          "boundaryEdges": 332,
+          "nonManifoldEdges": 0,
+          "disconnectedComponents": 11
+        },
+        "maxTopologyIssuesByMesh": {
+          "surface_source:surface_source": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 4
+          },
+          "surface_source:face_skin": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 67,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "surface_source:face_skin_offset": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 67,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "surface_source:perimeter_skin": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 32,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "surface_source:perimeter_skin_offset": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 32,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "surface_source:edges_skin": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 67,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "surface_source:edges_skin_offset": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 67,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "surface_bound_sketch:surface_bound_sketch": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          }
+        }
       }
     },
     {
@@ -345,8 +601,36 @@
           "transform"
         ],
         "maxWarnings": 20,
-        "allowBoundaryEdges": true,
-        "allowDisconnectedComponents": true
+        "maxTopologyIssues": {
+          "degenerateTriangles": 0,
+          "invalidNormals": 0,
+          "boundaryEdges": 0,
+          "nonManifoldEdges": 12,
+          "disconnectedComponents": 10
+        },
+        "maxTopologyIssuesByMesh": {
+          "pattern_plate:pattern_plate": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 12,
+            "disconnectedComponents": 8
+          },
+          "joint_housing:joint_housing": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "drawer:drawer": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          }
+        }
       }
     },
     {
@@ -366,8 +650,22 @@
         "minAbsoluteVolume": 500,
         "requiredOperations": ["fit"],
         "maxWarnings": 20,
-        "allowBoundaryEdges": true,
-        "allowDisconnectedComponents": true
+        "maxTopologyIssues": {
+          "degenerateTriangles": 0,
+          "invalidNormals": 0,
+          "boundaryEdges": 0,
+          "nonManifoldEdges": 0,
+          "disconnectedComponents": 6
+        },
+        "maxTopologyIssuesByMesh": {
+          "manufacturing_plate:manufacturing_plate": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 2
+          }
+        }
       }
     },
     {
@@ -375,16 +673,28 @@
       "title": "Drawings and dimensions",
       "description": "A solid part produces a dimensioned drawing in DXF and SVG formats.",
       "file": "11_drawings_and_dimensions.bscd",
-      "capabilities": [
-        "manufacturing.drawing"
-      ],
+      "capabilities": ["manufacturing.drawing"],
       "expectations": {
         "minMeshes": 1,
         "minTriangles": 40,
         "requiredOperations": ["part", "sketch", "extrude", "cut"],
         "maxWarnings": 20,
-        "allowBoundaryEdges": true,
-        "allowDisconnectedComponents": true
+        "maxTopologyIssues": {
+          "degenerateTriangles": 0,
+          "invalidNormals": 0,
+          "boundaryEdges": 0,
+          "nonManifoldEdges": 0,
+          "disconnectedComponents": 1
+        },
+        "maxTopologyIssuesByMesh": {
+          "drawing_model:drawing_model": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          }
+        }
       }
     },
     {
@@ -403,8 +713,22 @@
         "minTriangles": 40,
         "requiredOperations": ["importShape", "heal", "defeature"],
         "maxWarnings": 20,
-        "allowBoundaryEdges": true,
-        "allowDisconnectedComponents": true
+        "maxTopologyIssues": {
+          "degenerateTriangles": 0,
+          "invalidNormals": 0,
+          "boundaryEdges": 0,
+          "nonManifoldEdges": 11,
+          "disconnectedComponents": 5
+        },
+        "maxTopologyIssuesByMesh": {
+          "imported_assets:imported_assets": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 11,
+            "disconnectedComponents": 5
+          }
+        }
       }
     },
     {
@@ -418,8 +742,29 @@
         "minTriangles": 30,
         "requiredOperations": ["part"],
         "maxWarnings": 20,
-        "allowBoundaryEdges": true,
-        "allowDisconnectedComponents": true
+        "maxTopologyIssues": {
+          "degenerateTriangles": 0,
+          "invalidNormals": 0,
+          "boundaryEdges": 0,
+          "nonManifoldEdges": 0,
+          "disconnectedComponents": 4
+        },
+        "maxTopologyIssuesByMesh": {
+          "module_bracket:module_bracket": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "module_library_preview:module_library_preview": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 3
+          }
+        }
       }
     },
     {
@@ -433,8 +778,29 @@
         "minTriangles": 30,
         "requiredOperations": ["part"],
         "maxWarnings": 20,
-        "allowBoundaryEdges": true,
-        "allowDisconnectedComponents": true
+        "maxTopologyIssues": {
+          "degenerateTriangles": 0,
+          "invalidNormals": 0,
+          "boundaryEdges": 0,
+          "nonManifoldEdges": 0,
+          "disconnectedComponents": 4
+        },
+        "maxTopologyIssuesByMesh": {
+          "module_bracket:module_bracket": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          },
+          "module_import_consumer:module_import_consumer": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 3
+          }
+        }
       }
     },
     {
@@ -458,8 +824,22 @@
           }
         ],
         "maxWarnings": 4,
-        "allowBoundaryEdges": true,
-        "allowDisconnectedComponents": true
+        "maxTopologyIssues": {
+          "degenerateTriangles": 0,
+          "invalidNormals": 0,
+          "boundaryEdges": 0,
+          "nonManifoldEdges": 0,
+          "disconnectedComponents": 1
+        },
+        "maxTopologyIssuesByMesh": {
+          "edge_intersections:edge_intersections": {
+            "degenerateTriangles": 0,
+            "invalidNormals": 0,
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "disconnectedComponents": 1
+          }
+        }
       }
     }
   ]

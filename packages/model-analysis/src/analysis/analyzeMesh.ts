@@ -31,6 +31,7 @@ export function analyzeMeshes(meshes: MeshData[]): MeshAnalysisBundle {
   for (const mesh of meshes) {
     const metrics = computeMeshMetrics(mesh);
     const topology = analyzeTopology(mesh);
+    const { vertexWeldToleranceMm, ...topologyIssues } = topology;
     const slices = analyzeSlices(mesh);
     analyses.push({
       key: meshKey(mesh),
@@ -46,8 +47,9 @@ export function analyzeMeshes(meshes: MeshData[]): MeshAnalysisBundle {
       issues: {
         degenerateTriangles: metrics.degenerateTriangles,
         invalidNormals: metrics.invalidNormals,
-        ...topology,
+        ...topologyIssues,
       },
+      topologyWeldToleranceMm: vertexWeldToleranceMm,
       slices,
     });
     warnings.push(...sliceWarnings(mesh, slices));

@@ -173,6 +173,66 @@ describe('language suite checks', () => {
     ).toBe(false);
   });
 
+  it('applies topology issue budgets to named meshes independently', () => {
+    const analysis = successfulAnalysis();
+    analysis.meshes.push({
+      ...analysis.meshes[0],
+      key: 'separate',
+      bodyName: 'separate',
+      issues: { ...analysis.meshes[0].issues, boundaryEdges: 8 },
+    });
+    const checks = evaluateSuiteCase(
+      {
+        ...ENTRY,
+        expectations: {
+          allowBoundaryEdges: true,
+          allowDisconnectedComponents: true,
+          maxTopologyIssues: { degenerateTriangles: 4 },
+          maxTopologyIssuesByMesh: {
+            part: { boundaryEdges: 4 },
+            separate: { boundaryEdges: 8 },
+          },
+        },
+      },
+      analysis,
+    );
+
+    expect(
+      checks.find((check) => check.name === 'Topology health')?.passed,
+    ).toBe(true);
+    const failedChecks = evaluateSuiteCase(
+      {
+        ...ENTRY,
+        expectations: {
+          allowBoundaryEdges: true,
+          allowDisconnectedComponents: true,
+          maxTopologyIssues: { degenerateTriangles: 4 },
+          maxTopologyIssuesByMesh: {
+            part: { boundaryEdges: 4 },
+            separate: { boundaryEdges: 7 },
+          },
+        },
+      },
+      analysis,
+    );
+    expect(
+      failedChecks.find((check) => check.name === 'Topology health')?.passed,
+    ).toBe(false);
+    const missingMeshBudget = evaluateSuiteCase(
+      {
+        ...ENTRY,
+        expectations: {
+          maxTopologyIssuesByMesh: { part: {} },
+        },
+      },
+      analysis,
+    );
+    expect(
+      missingMeshBudget.find((check) => check.name === 'Topology health')
+        ?.passed,
+    ).toBe(false);
+  });
+
   it('recognizes added and removed bodies as geometry changes', () => {
     const analysis = successfulAnalysis();
     analysis.occtTraceEvents.push(

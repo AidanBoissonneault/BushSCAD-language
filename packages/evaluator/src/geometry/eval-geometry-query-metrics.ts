@@ -10,6 +10,7 @@ import type { EvalCtx } from '../core/eval-types.js';
 import { serializeFaceRef } from '../expressions/eval-expressions.js';
 import { materializeInlineObjectReference } from '../references/eval-face-serialization.js';
 import { OCCT_DEFERRED } from './geometry-query-sets.js';
+import { resolveGeometryIdentifier } from './resolve-geometry-identifier.js';
 
 /**
  * Try to evaluate a geometry query built-in at compile time using pre-computed metrics.
@@ -70,7 +71,8 @@ function evalWallThicknessQuery(argExprs: Expr[], ctx: EvalCtx): number | null {
  */
 function exprToRefString(expr: Expr, ctx: EvalCtx): string | null {
   if (expr.kind === 'faceRef') return serializeFaceRef(expr, ctx);
-  if (expr.kind === 'identifier') return ctx.names.get(expr.name) ?? expr.name;
+  if (expr.kind === 'identifier')
+    return resolveGeometryIdentifier(expr.name, ctx);
   return null;
 }
 
@@ -92,6 +94,6 @@ function exprToObjName(expr: Expr, ctx: EvalCtx): string | null {
   const resolved = materializeInlineObjectReference(expr, ctx);
   const first = resolved.chain[0];
   return first.kind === 'name'
-    ? (ctx.names.get(first.value) ?? first.value)
+    ? resolveGeometryIdentifier(first.value, ctx)
     : null;
 }

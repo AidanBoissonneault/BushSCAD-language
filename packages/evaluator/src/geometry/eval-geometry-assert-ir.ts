@@ -16,6 +16,7 @@ import type { EvalCtx } from '../core/eval-types.js';
 import { materializeInlineObjectReference } from '../references/eval-face-serialization.js';
 import { buildFitOkAssert } from './eval-fit-ok-assert.js';
 import { ALL_GEOMETRY_QUERY_FNS } from './geometry-query-sets.js';
+import { resolveGeometryIdentifier } from './resolve-geometry-identifier.js';
 
 const COMPARISON_OPS = new Set(['>=', '<=', '>', '<', '==', '!=']);
 const ARITHMETIC_OPS = new Set(['+', '-', '*', '/']);
@@ -127,7 +128,8 @@ function resolvedQueryArgs(args: Expr[], ctx: EvalCtx): string[] | null {
  * Handles expr arg to string in the geometry flow.
  */
 function exprArgToString(expr: Expr, ctx: EvalCtx): string | null {
-  if (expr.kind === 'identifier') return ctx.names.get(expr.name) ?? expr.name;
+  if (expr.kind === 'identifier')
+    return resolveGeometryIdentifier(expr.name, ctx);
   if (expr.kind !== 'faceRef' || expr.chain.length === 0) return null;
   const resolved = materializeInlineObjectReference(expr, ctx);
   return resolved.chain
@@ -144,7 +146,7 @@ function faceRefSegmentToString(
     : never,
   ctx: EvalCtx,
 ): string {
-  if (seg.kind === 'name') return ctx.names.get(seg.value) ?? seg.value;
+  if (seg.kind === 'name') return resolveGeometryIdentifier(seg.value, ctx);
   if (seg.kind === 'edgeIntersection') {
     const suffix = seg.index === undefined ? '' : `[${seg.index}]`;
     return `(${seg.edges.join(',')})${suffix}`;

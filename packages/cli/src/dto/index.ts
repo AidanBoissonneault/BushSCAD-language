@@ -11,6 +11,7 @@ export {
   parseServiceMessage,
   parseServiceMessageLine,
 } from './message-parser.js';
+export { meshToDto } from './meshDto.js';
 export type {
   BufferDto,
   CompilerEngine,
@@ -20,6 +21,7 @@ export type {
   CompilerRequestKind,
   DrawingOutputMode,
   MeshDto,
+  PackedMeshGeometryDto,
   ServiceMessage,
   ServicePoolMessage,
   ServiceRequest,

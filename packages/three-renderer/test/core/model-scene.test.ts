@@ -6,7 +6,8 @@
  */
 
 import type { MeshData } from '@bushscad/ir';
-import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
 import { ModelScene } from '../../src/core/model-scene.js';
 
 describe('model scene mesh rendering', () => {
@@ -31,6 +32,27 @@ describe('model scene mesh rendering', () => {
 
     scene.dispose();
     expect(scene.group.children).toHaveLength(0);
+  });
+
+  it('disposes replaced mesh and edge-overlay buffers before rebuilding', () => {
+    const scene = new ModelScene();
+    scene.updateMeshes([mesh('before')]);
+    const oldGeometries: THREE.BufferGeometry[] = [];
+    scene.group.traverse((child) => {
+      if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments)
+        oldGeometries.push(child.geometry);
+    });
+    const disposeSpies = oldGeometries.map((geometry) =>
+      vi.spyOn(geometry, 'dispose'),
+    );
+
+    scene.updateMeshes([mesh('after')]);
+
+    expect(oldGeometries.length).toBeGreaterThan(1);
+    expect(disposeSpies.every((dispose) => dispose.mock.calls.length === 1)).toBe(
+      true,
+    );
+    scene.dispose();
   });
 });
 

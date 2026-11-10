@@ -23,9 +23,9 @@ import { evalRepeatableSelectionTargets } from '../references/eval-repeatable-re
 import { paramSpansFrom } from './eval-param-spans.js';
 
 /**
- * Evaluates body statements that emit deferred geometry modifiers.
- * Blend, shell, thread, heal, and defeature statements all lower to operation
- * records, but they do not affect lexical flow or nested body evaluation.
+ * Evaluates geometry modifiers and appends them to the correct output stream.
+ * Fillets and chamfers enter the operation stream at their source location;
+ * drafts remain deferred until body evaluation completes.
  */
 export function evalBodyModifierStmt(
   stmt: ComponentStatement,
@@ -40,10 +40,10 @@ export function evalBodyModifierStmt(
       evalDefeatureStmt(stmt, ctx);
       return true;
     case 'fillet':
-      emitFilletStmt(stmt, ctx, deferred);
+      emitFilletStmt(stmt, ctx);
       return true;
     case 'chamfer':
-      emitChamferStmt(stmt, ctx, deferred);
+      emitChamferStmt(stmt, ctx);
       return true;
     case 'draft':
       emitDraftStmt(stmt, ctx, deferred);
@@ -118,17 +118,19 @@ function evalDefeatureStmt(
 function emitFilletStmt(
   stmt: Extract<ComponentStatement, { kind: 'fillet' }>,
   ctx: EvalCtx,
-  deferred: Deferred,
 ): void {
-  for (const selection of evalRepeatableSelectionTargets(
+  const selections = evalRepeatableSelectionTargets(
     stmt.target,
     ctx,
     'fillet',
-  )) {
-    deferred.push({
+  );
+  const modifierBatchId = ctx.modifierBatchCounter.n++;
+  for (const selection of selections) {
+    ctx.ops.push({
       kind: 'fillet',
       target: selection.label,
       selection,
+      modifierBatchId,
       radius: evalNum(stmt.radius, ctx),
       paramSpans: paramSpansFrom({ radius: stmt.radius }),
       span: toSpan(stmt.span),
@@ -142,17 +144,19 @@ function emitFilletStmt(
 function emitChamferStmt(
   stmt: Extract<ComponentStatement, { kind: 'chamfer' }>,
   ctx: EvalCtx,
-  deferred: Deferred,
 ): void {
-  for (const selection of evalRepeatableSelectionTargets(
+  const selections = evalRepeatableSelectionTargets(
     stmt.target,
     ctx,
     'chamfer',
-  )) {
-    deferred.push({
+  );
+  const modifierBatchId = ctx.modifierBatchCounter.n++;
+  for (const selection of selections) {
+    ctx.ops.push({
       kind: 'chamfer',
       target: selection.label,
       selection,
+      modifierBatchId,
       offset: evalNum(stmt.offset, ctx),
       paramSpans: paramSpansFrom({ offset: stmt.offset }),
       span: toSpan(stmt.span),

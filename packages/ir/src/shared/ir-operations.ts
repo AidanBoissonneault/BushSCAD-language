@@ -121,6 +121,7 @@ export type IRFillet = {
   kind: 'fillet';
   target: IRFaceLabel;
   selection?: import('../references/resolved-selection.js').ResolvedSelectionTarget;
+  modifierBatchId?: number;
   radius: number;
   paramSpans?: IRParamSpans;
   span: SourceSpan;
@@ -133,6 +134,7 @@ export type IRChamfer = {
   kind: 'chamfer';
   target: IRFaceLabel;
   selection?: import('../references/resolved-selection.js').ResolvedSelectionTarget;
+  modifierBatchId?: number;
   offset: number;
   paramSpans?: IRParamSpans;
   span: SourceSpan;

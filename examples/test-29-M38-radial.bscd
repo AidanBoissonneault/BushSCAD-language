@@ -1,6 +1,6 @@
 // M38 Test 29: radial_extrude / radial_cut — angle+length sweep around an axis
-// with CSS-style easing curves. Layout: side-by-side parts on a base, so all
-// curve types are visible in one render.
+// with CSS-style easing curves. The curve parts share an origin to overlay
+// their paths; enable Arrange Parts on Grid to inspect them separately.
 base_unit = mm;
 
 part natural_demo {

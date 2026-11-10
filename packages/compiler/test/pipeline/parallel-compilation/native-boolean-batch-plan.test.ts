@@ -143,16 +143,7 @@ part plate {
 `);
     expect(observedSource.ok).toBe(true);
     if (!observedSource.ok) return;
-    const ordered = [...observedSource.program.ops];
-    const filletIndex = ordered.findIndex((op) => op.kind === 'fillet');
-    const secondCutIndex = ordered.map((op) => op.kind).lastIndexOf('cut');
-    const [fillet] = ordered.splice(filletIndex, 1);
-    if (!fillet) throw new Error('Expected a fillet observer.');
-    ordered.splice(secondCutIndex, 0, fillet);
-    const observed = planNativeBooleanBatches({
-      ...observedSource.program,
-      ops: ordered,
-    });
+    const observed = planNativeBooleanBatches(observedSource.program);
     expect(observed.batches).toHaveLength(0);
     expect(
       observed.rejections.some(({ reason }) => reason.includes('fillet')),

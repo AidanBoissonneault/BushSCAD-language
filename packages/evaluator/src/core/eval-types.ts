@@ -14,8 +14,6 @@ import type {
   CompileError,
   IROp,
   IRPrimitive,
-  IRFillet,
-  IRChamfer,
   IRDraft,
   SourceSpan,
   // AST types
@@ -179,6 +177,7 @@ export interface EvalCtx {
   interactionInvocations: InteractionInvocationTrace[];
   errors: CompileError[];
   counter: { n: number };
+  modifierBatchCounter: { n: number };
   holeRecipes: Map<string, HoleStep[]>;
   cutThreads: Map<string, ThreadTargetInfo>;
   refBases: Map<string, string>; // ref name → IR shape name (for ref-extends placement)
@@ -193,8 +192,8 @@ export interface EvalCtx {
   cacheContextSpans: ReadonlySet<string>;
 }
 
-/** Deferred modifier ops (fillets, chamfers, drafts) collected during body evaluation. */
-export type Deferred = (IRFillet | IRChamfer | IRDraft)[];
+/** Draft operations deferred until the current body has finished evaluation. */
+export type Deferred = IRDraft[];
 
 // Type guards
 

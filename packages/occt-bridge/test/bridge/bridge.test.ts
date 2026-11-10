@@ -4990,8 +4990,8 @@ describe('OcctBridge.build — fillet and chamfer', () => {
       ops: [
         makeSketch('s'),
         makeExtrude('base', 's', 10),
-        makeFillet('base.top.edges', 2),
-        makeFillet('base.bottom.edges', 1),
+        { ...makeFillet('base.top.edges', 2), modifierBatchId: 1 },
+        { ...makeFillet('base.bottom.edges', 1), modifierBatchId: 1 },
       ],
       parts: [],
       baseUnitMm: 1,
@@ -5033,8 +5033,8 @@ describe('OcctBridge.build — fillet and chamfer', () => {
       ops: [
         makeSketch('s'),
         makeExtrude('base', 's', 10),
-        makeChamfer('base.top.edges', 0.5),
-        makeChamfer('base.bottom.edges', 0.25),
+        { ...makeChamfer('base.top.edges', 0.5), modifierBatchId: 1 },
+        { ...makeChamfer('base.bottom.edges', 0.25), modifierBatchId: 1 },
       ],
       parts: [],
       baseUnitMm: 1,
@@ -5112,8 +5112,8 @@ describe('OcctBridge.build — fillet and chamfer', () => {
       ops: [
         makeSketch('s'),
         makeExtrude('base', 's', 10),
-        makeFillet('base.top.edges', 2),
-        makeFillet('base.bottom.edges', 1),
+        { ...makeFillet('base.top.edges', 2), modifierBatchId: 1 },
+        { ...makeFillet('base.bottom.edges', 1), modifierBatchId: 1 },
       ],
       parts: [],
       baseUnitMm: 1,
@@ -5174,10 +5174,10 @@ describe('OcctBridge.build — fillet and chamfer', () => {
       const builder = {
         Add_2: vi.fn(),
         Build: vi.fn(),
-        IsDone: () => index === 2,
-        NbFaultyContours: () => (index === 2 ? 0 : 1),
+        IsDone: () => index > 0,
+        NbFaultyContours: () => (index === 0 ? 1 : 0),
         NbFaultyVertices: () => 0,
-        HasResult: () => index === 2,
+        HasResult: () => index > 0,
         Shape: () => filletedBottom,
         delete: vi.fn(),
       };
@@ -5199,9 +5199,8 @@ describe('OcctBridge.build — fillet and chamfer', () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error(result.error.message);
-    expect(builders).toHaveLength(3);
-    expect(builders[1].Add_2).toHaveBeenCalledWith(2, topEdge);
-    expect(builders[2].Add_2).toHaveBeenCalledWith(1, bottomEdge);
+    expect(builders).toHaveLength(2);
+    expect(builders[1].Add_2).toHaveBeenCalledWith(1, bottomEdge);
     expect(result.validations).toHaveLength(1);
     expect(result.validations[0].message).toMatch(/base.top.edges/);
   });
@@ -5277,8 +5276,8 @@ describe('OcctBridge.build — fillet and chamfer', () => {
         makeSketch('c'),
         makeExtrude('c', 'c', 10),
         { kind: 'fuse', targets: ['r', 'c'], span: SPAN },
-        makeFillet('r.top.edges', 1),
-        makeFillet('c.top.edges', 1),
+        { ...makeFillet('r.top.edges', 1), modifierBatchId: 1 },
+        { ...makeFillet('c.top.edges', 1), modifierBatchId: 1 },
       ],
       parts: ['shapes'],
       baseUnitMm: 1,
@@ -5294,7 +5293,7 @@ describe('OcctBridge.build — fillet and chamfer', () => {
     expect(builders[2].Add_2).toHaveBeenCalledTimes(1);
   });
 
-  it('runs chamfer phase before fillet phase even when source order is fillet then chamfer', () => {
+  it('applies a fillet before a later chamfer on the same body', () => {
     const bridge = makeBridge(oc);
     const program: IRProgram = {
       ops: [
@@ -5311,9 +5310,47 @@ describe('OcctBridge.build — fillet and chamfer', () => {
     expect(result.ok).toBe(true);
     const chamferer = oc.BRepFilletAPI_MakeChamfer.mock.results[0]?.value;
     const filler = oc.BRepFilletAPI_MakeFillet.mock.results[0]?.value;
-    expect(chamferer.Build.mock.invocationCallOrder[0]).toBeLessThan(
-      filler.Build.mock.invocationCallOrder[0],
+    expect(filler.Build.mock.invocationCallOrder[0]).toBeLessThan(
+      chamferer.Build.mock.invocationCallOrder[0],
     );
+  });
+
+  it('flushes a blend before later geometry and resumes source order afterward', () => {
+    const bridge = makeBridge(oc);
+    const program: IRProgram = {
+      ops: [
+        makeSketch('baseSketch'),
+        makeExtrude('base', 'baseSketch', 10),
+        makeFillet('base.top.edges', 1),
+        makeSketch('pocketSketch'),
+        makeCut('pocket', 'pocketSketch', 'base.top.center', 2),
+        makeChamfer('base.bottom.edges', 0.5),
+      ],
+      parts: [],
+      baseUnitMm: 1,
+    };
+
+    const result = bridge.build(
+      program,
+      { fonts: [], shapes: [] },
+      undefined,
+      { trace: true },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(result.error.message);
+    const events = (result.occtTraceEvents ?? []).filter(
+      (event) => event.kind === 'op-success',
+    );
+    const filletIndex = events.findIndex(
+      (event) => event.opKind === 'modifiers' && event.opName?.includes('fillet:'),
+    );
+    const cutIndex = events.findIndex((event) => event.opKind === 'cut');
+    const chamferIndex = events.findIndex(
+      (event) => event.opKind === 'modifiers' && event.opName?.includes('chamfer:'),
+    );
+    expect(filletIndex).toBeGreaterThanOrEqual(0);
+    expect(filletIndex).toBeLessThan(cutIndex);
+    expect(cutIndex).toBeLessThan(chamferIndex);
   });
 
   it('keeps earlier cut-feature fillets before later body chamfers', () => {
@@ -5340,7 +5377,7 @@ describe('OcctBridge.build — fillet and chamfer', () => {
     );
   });
 
-  it('runs drafts before chamfers and fillets', () => {
+  it('keeps deferred drafts before source-ordered chamfers and fillets', () => {
     oc.BRepGProp.SurfaceProperties_1 = vi.fn(
       (_face: { _center?: unknown }, gprops: { _centre?: unknown }) => {
         gprops._centre = mockPnt(5, 5, 10);
@@ -5367,8 +5404,8 @@ describe('OcctBridge.build — fillet and chamfer', () => {
     expect(drafter.Build.mock.invocationCallOrder[0]).toBeLessThan(
       chamferer.Build.mock.invocationCallOrder[0],
     );
-    expect(chamferer.Build.mock.invocationCallOrder[0]).toBeLessThan(
-      filler.Build.mock.invocationCallOrder[0],
+    expect(filler.Build.mock.invocationCallOrder[0]).toBeLessThan(
+      chamferer.Build.mock.invocationCallOrder[0],
     );
   });
 
@@ -5392,7 +5429,7 @@ describe('OcctBridge.build — fillet and chamfer', () => {
     expect(oc.BRepFilletAPI_MakeFillet).toHaveBeenCalledTimes(2);
   });
 
-  it('dedupes duplicate same-edge same-value selections', () => {
+  it('applies repeated same-edge selections in source order', () => {
     const bridge = makeBridge(oc);
     const program: IRProgram = {
       ops: [
@@ -5407,11 +5444,15 @@ describe('OcctBridge.build — fillet and chamfer', () => {
 
     const result = bridge.build(program);
     expect(result.ok).toBe(true);
-    const filler = oc.BRepFilletAPI_MakeFillet.mock.results[0]?.value;
-    expect(filler.Add_2).toHaveBeenCalledTimes(1);
+    expect(oc.BRepFilletAPI_MakeFillet).toHaveBeenCalledTimes(2);
+    const firstFiller = oc.BRepFilletAPI_MakeFillet.mock.results[0]?.value;
+    const secondFiller = oc.BRepFilletAPI_MakeFillet.mock.results[1]?.value;
+    expect(firstFiller.Build.mock.invocationCallOrder[0]).toBeLessThan(
+      secondFiller.Build.mock.invocationCallOrder[0],
+    );
   });
 
-  it('reports duplicate same-edge different-value selections as validations', () => {
+  it('applies changed same-edge values in source order', () => {
     const bridge = makeBridge(oc);
     const program: IRProgram = {
       ops: [
@@ -5426,10 +5467,11 @@ describe('OcctBridge.build — fillet and chamfer', () => {
 
     const result = bridge.build(program);
     expect(result.ok).toBe(true);
-    expect(oc.BRepFilletAPI_MakeFillet).not.toHaveBeenCalled();
+    expect(oc.BRepFilletAPI_MakeFillet).toHaveBeenCalledTimes(2);
     if (!result.ok) throw new Error(result.error.message);
-    expect(result.validations[0]?.message).toMatch(/Conflicting fillet radii/);
-    expect(result.validations[0]?.message).toMatch(/base.top.edges/);
+    expect(result.validations).not.toContainEqual(
+      expect.objectContaining({ message: expect.stringMatching(/Conflicting fillet radii/) }),
+    );
   });
 
   it('fillet fails with error when target object is unknown', () => {

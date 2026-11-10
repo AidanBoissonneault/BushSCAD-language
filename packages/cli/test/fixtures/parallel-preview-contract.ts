@@ -29,14 +29,15 @@ export type MeshContract = Readonly<{
 export function meshContract(
   mesh: NonNullable<SuccessfulResponse['meshes']>[number],
 ): MeshContract {
+  const geometry = meshGeometry(mesh);
   const bounds = [
     [Infinity, Infinity, Infinity],
     [-Infinity, -Infinity, -Infinity],
   ];
   const sums = [0, 0, 0];
-  for (let index = 0; index < mesh.vertices.length; index += 3) {
+  for (let index = 0; index < geometry.vertices.length; index += 3) {
     for (let axis = 0; axis < 3; axis++) {
-      const value = mesh.vertices[index + axis];
+      const value = geometry.vertices[index + axis] ?? 0;
       bounds[0][axis] = Math.min(bounds[0][axis], value);
       bounds[1][axis] = Math.max(bounds[1][axis], value);
       sums[axis] += value;
@@ -47,10 +48,37 @@ export function meshContract(
     bodyName: mesh.bodyName,
     color: mesh.color,
     material: mesh.material,
-    vertexCount: mesh.vertices.length / 3,
-    triangleCount: mesh.indices.length / 3,
+    vertexCount: geometry.vertices.length / 3,
+    triangleCount: geometry.indices.length / 3,
     bounds,
     sums,
+  };
+}
+
+/** Restores typed mesh views for stable worker-parity measurements. */
+function meshGeometry(
+  mesh: NonNullable<SuccessfulResponse['meshes']>[number],
+): { vertices: ArrayLike<number>; indices: ArrayLike<number> } {
+  if (!mesh.packedGeometry)
+    return { vertices: mesh.vertices, indices: mesh.indices };
+  const bytes = Buffer.from(mesh.packedGeometry.dataBase64, 'base64');
+  const aligned = bytes.buffer.slice(
+    bytes.byteOffset,
+    bytes.byteOffset + bytes.byteLength,
+  );
+  return {
+    vertices: new Float32Array(
+      aligned,
+      0,
+      mesh.packedGeometry.vertexValueCount,
+    ),
+    indices: new Uint32Array(
+      aligned,
+      (mesh.packedGeometry.vertexValueCount +
+        mesh.packedGeometry.normalValueCount) *
+        4,
+      mesh.packedGeometry.indexCount,
+    ),
   };
 }
 
