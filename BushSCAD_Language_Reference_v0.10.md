@@ -2,16 +2,16 @@
 
 **Version 0.6.0 - November 2026**
 
-This reference describes BushSCAD syntax and what each language feature does.
+This reference describes BushSCAD syntax and what each language feature does. For installation, terminal workflows, export options, and automation, see the [CLI guide](/cli).
 
 ## Table of Contents
 
 - [Keyword Reference](#keyword-reference)
 - [Language Basics](#language-basics)
-- [Sketch Profiles](#sketch-profiles)
+- [Sketch Profiles](#sketch-profiles-1)
 - [Solid Primitives](#solid-primitives)
-- [Solid Creation](#solid-creation)
-- [Solid Editing](#solid-editing)
+- [Solid Creation](#solid-creation-1)
+- [Solid Editing](#solid-editing-1)
 - [References and Placement](#references-and-placement)
 - [Parts and Assemblies](#parts-and-assemblies)
 - [Validation and Fits](#validation-and-fits)
@@ -21,7 +21,7 @@ This reference describes BushSCAD syntax and what each language feature does.
 
 ## Keyword Reference
 
-Language keywords and built-in forms are grouped by where they are used. Each entry defines the term, links to the relevant syntax guide, and gives an example for each distinct use. When one word has more than one meaning, the uses are documented separately.
+Language keywords and built-in forms are grouped by where they are used. Syntax blocks are templates: names such as `expression` and `statements`, alternatives separated by `|`, and `...` describe a form rather than literal runnable source. Usage examples are complete unless a context note identifies required files or enclosing declarations. Each entry defines the term, links to the relevant syntax guide, and gives an example for each distinct use. When one word has more than one meaning, the uses are documented separately.
 
 ### Declarations and control flow
 
@@ -44,6 +44,14 @@ base_unit = in;
 obj plate = cube([3, 2, 0.25]);
 ```
 
+**Arguments**
+
+- `unit`: Default is mm. An explicit suffix such as 0.5in overrides this setting for that value.
+
+**Behavior and limits**
+
+- Geometry is normalized to millimetres internally. Angular parameters use degrees, not the length base unit.
+
 #### `workplane`
 
 **Purpose.** Selects the initial sketch plane when a sketch has no explicit placement.
@@ -64,6 +72,14 @@ sketch profile = rect(30, 12);
 obj body = extrude(profile, 5);
 ```
 
+**Arguments**
+
+- `plane`: XY is the default (+Z normal); XZ has a -Y normal; YZ has a +X normal.
+
+**Behavior and limits**
+
+- Explicit face, plane, or component placement controls subsequent geometry. Face names remain local to the resulting solid.
+
 #### `var`
 
 **Purpose.** Declares a value in the current lexical scope.
@@ -83,9 +99,17 @@ var width = 48;
 sketch profile = rect(width, 24);
 ```
 
+**Arguments**
+
+- `expression`: A number, string, boolean, list, tuple, reference property, or supported expression.
+
+**Behavior and limits**
+
+- Local declarations shadow outer names. Values are evaluated during compilation; they are not animated editor state.
+
 #### `env`
 
-**Purpose.** Declares a build-time value supplied from the environment, with an optional fallback.
+**Purpose.** Declares a build-time value supplied from the environment, with an explicit fallback.
 
 **Syntax guide.** [Environment variables](/docs/language-basics#environment-variables).
 
@@ -98,11 +122,22 @@ env name fallback value;
 **Usage**
 
 ```bushscad
-env hole_count = 4;
-for index in range(hole_count) {
-  sketch hole = circle(2);
+part sample {
+  env hole_count fallback 4;
+  for index in range(hole_count) {
+    sketch hole = circle(2);
+  }
 }
 ```
+
+**Arguments**
+
+- `name`: Override key supplied by the host or CLI.
+- `expression`: Default value and type used when no override is provided.
+
+**Behavior and limits**
+
+- After declaration, use the name like a normal variable in sizes, conditionals, and iterators. Changing an override requires a new compile.
 
 #### `fallback`
 
@@ -123,6 +158,10 @@ env thickness fallback 3;
 obj panel = cube([40, 30, thickness]);
 ```
 
+**Behavior and limits**
+
+- The fallback is used only when the build does not supply that override. It is part of an env declaration, not a general null-coalescing operator.
+
 #### `for`
 
 **Purpose.** Starts a loop that repeats its body for values from an iterable. The `in` keyword separates the loop variable from that iterable.
@@ -138,10 +177,21 @@ for name in iterable { statements }
 **Usage**
 
 ```bushscad
-for index in range(3) {
-  sketch hole = circle(2);
+part sample {
+  for index in range(3) {
+    sketch hole = circle(2);
+  }
 }
 ```
+
+**Arguments**
+
+- `binding`: One local name or a tuple of names to bind for each iteration.
+- `iterator`: range, grid, radial, enumerate, or a list expression.
+
+**Behavior and limits**
+
+- Loops belong inside part, ref, or function bodies; they are not top-level statements. The compiler unrolls the body into geometry operations. where skips iterations; within establishes a dimension for auto distribution.
 
 #### `where`
 
@@ -158,10 +208,16 @@ for name in iterable where condition { statements }
 **Usage**
 
 ```bushscad
-for index in range(6) where index % 2 == 0 {
-  sketch hole = circle(2);
+part sample {
+  for index in range(6) where index % 2 == 0 {
+    sketch hole = circle(2);
+  }
 }
 ```
+
+**Behavior and limits**
+
+- Only truthy iterations execute. For a spaced grid, the filter sees grid indices while the body receives scaled coordinates.
 
 #### `in`
 
@@ -178,10 +234,16 @@ for name in iterable { statements }
 **Usage**
 
 ```bushscad
-for size in [2, 3, 4] {
-  sketch hole = circle(size);
+part sample {
+  for size in [2, 3, 4] {
+    sketch hole = circle(size);
+  }
 }
 ```
+
+**Behavior and limits**
+
+- Iterator values are bound inside the loop body. Numeric 1in equals 25.4mm; it is a length unit, not a loop expression.
 
 #### `if`
 
@@ -198,12 +260,24 @@ if condition { statements } else { statements }
 **Usage**
 
 ```bushscad
-if wall >= 2 {
-  obj panel = extrude(profile, wall);
-} else {
-  assert(false, warning: 'Wall is below the design target');
+part sample {
+  var wall = 3;
+  sketch profile = rect(40, 24);
+  if wall >= 2 {
+    obj panel = extrude(profile, wall);
+  } else {
+    assert(false, warning: 'Wall is below the design target');
+  }
 }
 ```
+
+**Arguments**
+
+- `condition`: Boolean or supported comparison/logical expression evaluated from the current scope.
+
+**Behavior and limits**
+
+- Use env parameters to select model variants. Geometry measurement assertions belong in assert when the result is only available after building.
 
 #### `else`
 
@@ -220,12 +294,20 @@ if condition { statements } else { fallbackStatements }
 **Usage**
 
 ```bushscad
-if wall >= 2 {
-  obj panel = extrude(profile, wall);
-} else {
-  assert(false, warning: 'Wall is below the design target');
+part sample {
+  var wall = 3;
+  sketch profile = rect(40, 24);
+  if wall >= 2 {
+    obj panel = extrude(profile, wall);
+  } else {
+    assert(false, warning: 'Wall is below the design target');
+  }
 }
 ```
+
+**Behavior and limits**
+
+- Only the selected branch emits operations; an else block cannot stand alone.
 
 #### `part`
 
@@ -247,6 +329,10 @@ part base {
 }
 ```
 
+**Behavior and limits**
+
+- Part boundaries are retained by preview/export rather than treating all model geometry as one anonymous mesh. Cross-part references can use qualified names.
+
 #### `sketch`
 
 **Purpose.** Declares a named two-dimensional profile for later features.
@@ -265,6 +351,14 @@ sketch name = profileExpression;
 sketch outline = rect(40, 20);
 obj body = extrude(outline, 6);
 ```
+
+**Arguments**
+
+- `profile`: A compact primitive, path/wrap profile, or supported profile expression.
+
+**Behavior and limits**
+
+- Sketches default to center origin; origin: corner selects the primitive bounds corner. A sketch alone does not emit a solid.
 
 #### `obj`
 
@@ -299,11 +393,21 @@ edge, or other feature can be used anywhere an `@` reference is accepted:
 
 ```bushscad
 fillet(@cube(10).top, 2);
+ref pin { obj shaft = cylinder(8, d: 4); }
 place(pin, @cube(10).top);
 ```
 
 Inline targets do not create a reusable name or remain available after that
 reference is evaluated.
+
+**Arguments**
+
+- `operation`: An extrusion, cut, direct solid primitive, sweep, or another supported object operation.
+
+**Behavior and limits**
+
+- An obj result exposes semantic references such as @body.top. A sketch and the object built from it may use the same name.
+- A bare object operation emits geometry without creating a reusable object name. An operation can also be built inline inside an @ reference, such as @cube(10).top, for use by any selector consumer.
 
 #### `return`
 
@@ -326,7 +430,13 @@ fn plate(width) {
 }
 ```
 
+**Behavior and limits**
+
+- Must be the final statement in the function. Separate returned entries with commas; a trailing comma is allowed. Returned cuts may inherit the place(...) target.
+
 #### `as`
+
+**Context.** Import examples require the named source file or CAD asset beside the model.
 
 **Purpose.** Gives a name to an imported item, a placed instance, or a primitive within a composed sketch.
 
@@ -343,6 +453,7 @@ import { original as imported_name } from './module.bscd';
 **Example**
 
 ```bushscad
+// hardware.bscd must export a part or ref named bracket.
 import { bracket as mount } from './hardware.bscd';
 place(mount);
 ```
@@ -360,6 +471,8 @@ place(component) as instance_name;
 **Example**
 
 ```bushscad
+ref peg { obj shaft = cylinder(8, d: 4); }
+obj base = cube([40, 30, 5]);
 place(peg, @base.top.center) as mounted_peg;
 ```
 
@@ -379,7 +492,13 @@ rect(60, 20) as profile_piece;
 sketch panel = rect(60, 20) as horizontal + rect(20, 60) as vertical;
 ```
 
+**Behavior and limits**
+
+- Sketch component aliases retain exact members such as @body.outer.top: use rect(...) as outer + rect(...) as inner to keep identities through profile algebra. Placement aliases name instances for later references.
+
 #### `import`
+
+**Context.** Import examples require the named source file or CAD asset beside the model.
 
 **Purpose.** Loads an external model or language module into the current file.
 
@@ -419,6 +538,14 @@ sketch profile = rect(12, 8);
 obj copy = extrude(profile, 2, @base.top);
 ```
 
+**Arguments**
+
+- `path`: Path resolved by the workspace compiler from the importing file.
+
+**Behavior and limits**
+
+- Named imports expose only requested exports. Namespace imports qualify access through an alias. Circular source imports are rejected. Use import shape for STEP/STP/STL assets rather than source imports.
+
 #### `export`
 
 **Purpose.** Exposes a declaration for import by other BushSCAD source files. File output uses a separate `export` command in drawing and flat-pattern contexts.
@@ -456,9 +583,43 @@ drawing name { export dxf 'path'; }
 **Example**
 
 ```bushscad
+obj base = cube([40, 30, 5]);
 drawing plate_view {
   view base.top scale: 1;
   export dxf './exports/plate.dxf';
+}
+```
+
+**Behavior and limits**
+
+- Unexported declarations stay private to the file. Current exports wrap supported declarations; the older export { names } from syntax is not implemented. Language exports are separate from the editor commands that save compiled STEP/STL geometry.
+
+#### `within`
+
+**Purpose.** Provides the available dimension used by auto placement inside a loop.
+
+**Syntax**
+
+```bushscad
+for i in range(count) within dimension { statements }
+```
+
+**Arguments**
+
+- `dimension`: A supported dimension reference such as base.top.width.
+
+**Behavior and limits**
+
+- Use auto in placement coordinates inside the loop rather than calculating each position manually. Feature extents and margins participate in distribution.
+
+**Usage**
+
+```bushscad
+part sample {
+  obj base = cube([60, 30, 5]);
+  for i in range(3) within base.top.width {
+    obj hole = cut(circle(3), through, @base.top(x: auto, y: 10));
+  }
 }
 ```
 
@@ -484,8 +645,13 @@ ref mounting_boss {
   sketch profile = circle(3);
   obj body = extrude(profile, 4);
 }
+obj base = cube([40, 30, 5]);
 place(mounting_boss, @base.top.center);
 ```
+
+**Behavior and limits**
+
+- A ref is private to its defining file unless explicitly exported. Its declaration emits no geometry; it can be used by later statements and becomes visible only when consumed or placed. A generated ref uses its planted side or bottom.center as its default placement anchor.
 
 #### `use`
 
@@ -495,6 +661,8 @@ place(mounting_boss, @base.top.center);
 
 **Syntax guide.** [Importing the standard hardware library](/docs/solid-editing#importing-the-standard-hardware-library).
 
+**Syntax**
+
 ```bushscad
 use std.hardware.metric;
 ```
@@ -503,7 +671,8 @@ use std.hardware.metric;
 
 ```bushscad
 use std.hardware.metric;
-obj hole = hole(M3.clearance, through base);
+obj base = cube([40, 30, 5]);
+obj hole = hole(M3.clearance, through base, @base.top.center);
 ```
 
 ##### Manufacturing profile
@@ -521,6 +690,10 @@ use std.printing.fdm;
 fit(clearance, bolt, through, bore);
 ```
 
+**Behavior and limits**
+
+- Hardware imports supply symbolic sizes such as M3.clearance. Process profiles supply offsets for following fit declarations; they do not download external executable code.
+
 #### `this`
 
 **Purpose.** Refers to the face or plane currently used to place a sketch or component.
@@ -528,6 +701,8 @@ fit(clearance, bolt, through, bore);
 ##### Sketch properties
 
 **Syntax guide.** [The `this.` context in sketches](/docs/references-and-placement#the-this-context).
+
+**Syntax**
 
 ```bushscad
 this.width
@@ -538,7 +713,12 @@ this.center
 **Usage**
 
 ```bushscad
-sketch inset = rect(this.width - 10, this.height - 10);
+ref inset_panel {
+  sketch inner_profile = rect(this.width - 10, this.height - 10);
+  obj panel = extrude(inner_profile, 2);
+}
+obj base = cube([40, 30, 5]);
+place(inset_panel, @base.top.center);
 ```
 
 ##### Component placement
@@ -556,13 +736,21 @@ part cover {
   sketch panel = rect(this.width - 4, this.height - 4);
   obj body = extrude(panel, 2);
 }
+obj base = cube([40, 30, 5]);
+place(cover, @base.top.center);
 ```
+
+**Behavior and limits**
+
+- The target face or plane supplies context at placement time. Define adaptive sketches with this.width/height rather than hard-coding the dimensions of one caller.
 
 #### `fit`
 
 **Purpose.** Declares a manufacturing fit relationship between named parts or features.
 
 **Syntax guide.** [Fit declarations](/docs/validation-and-fits#fit-declarations).
+
+**Syntax**
 
 ```bushscad
 fit(kind, name, relation, target, tolerance: value);
@@ -571,15 +759,28 @@ fit(kind, name, relation, target, tolerance: value);
 **Usage**
 
 ```bushscad
+obj bore = cylinder(10, d: 8);
 fit(clearance, bolt, through, bore);
 assert(fit_ok(bolt, bore), warning: 'Check clearance');
 ```
+
+**Arguments**
+
+- `kind`: clearance, slip, press, interference, loose, or tight.
+- `name, target`: Authored identifiers describing the fit and its target.
+- `tolerance`: normal (default), tight, or loose.
+
+**Behavior and limits**
+
+- Use a std process profile to choose offsets; the default is FDM. An env override named <fitName>_clearance takes precedence. Fit intent alone is not proof that the resulting geometry satisfies the relation; use fit_ok in an assertion.
 
 #### `drawing`
 
 **Purpose.** Defines a named technical drawing with an orthographic view and dimensions.
 
 **Syntax guide.** [Drawing and DXF export](/docs/import-and-export#drawing-and-dxf-export).
+
+**Syntax**
 
 ```bushscad
 drawing name { view reference scale; }
@@ -589,17 +790,29 @@ drawing name { view reference scale: value; }
 **Usage**
 
 ```bushscad
+obj base = cube([40, 30, 5]);
 drawing plate_view {
   view base.top scale: 1;
   export dxf './exports/plate.dxf';
 }
 ```
 
+**Arguments**
+
+- `view`: Exactly one view per block, using top, bottom, front, back, left, or right.
+- `scale`: Optional numeric drawing scale.
+
+**Behavior and limits**
+
+- Current view syntax is view object.face, not view face of object. Arbitrary plane views are not accepted. Solid STEP/STL export is a separate editor command.
+
 #### `color`
 
 **Purpose.** Sets the display color of a part or object.
 
 **Syntax guide.** [Parts and assemblies](/docs/parts-and-assemblies#assembly-placing-components).
+
+**Syntax**
 
 ```bushscad
 part.color = colorValue;
@@ -615,11 +828,18 @@ part housing {
 }
 ```
 
+**Behavior and limits**
+
+- An object override can differ from its part color. Color affects presentation metadata, not solid dimensions or boolean behavior.
+- The value may be a #RRGGBB literal or a string-valued expression containing that format.
+
 #### `material`
 
 **Purpose.** Assigns a material name to a part or object for presentation and metadata.
 
 **Syntax guide.** [Parts and assemblies](/docs/parts-and-assemblies#assembly-placing-components).
+
+**Syntax**
 
 ```bushscad
 part.material = materialName;
@@ -633,6 +853,41 @@ part housing {
   part.material = 'PLA';
   obj body = cube([40, 30, 10]);
 }
+```
+
+**Arguments**
+
+- `name`: Built-in material or a workspace material defined in assets/materials.json.
+
+**Behavior and limits**
+
+- An object can override its containing part. Material selection is not a mechanical simulation or a manufacturing certification.
+- Variables may contain built-in names or custom material names from assets/materials.json.
+
+#### `extends`
+
+**Context.** Requires the named CAD asset beside the source file.
+
+**Purpose.** Creates a reusable ref based on another imported or generated source shape.
+
+**Syntax**
+
+```bushscad
+ref name extends source { statements };
+```
+
+**Behavior and limits**
+
+- The adapter can declare semantic anchors and supported healing/defeaturing steps without rewriting the imported model. Place the new ref to emit a visible instance.
+
+**Usage**
+
+```bushscad
+import shape vendor = './vendor.step';
+ref adapted extends vendor {
+  @mount = @largest_planar;
+};
+place(adapted);
 ```
 
 ### Sketch profiles
@@ -666,6 +921,13 @@ sketch plate = rect(_, 40);
 @plate.bottom = width;
 ```
 
+**Behavior and limits**
+
+- The 2D bottom/top sides are minimum-Y/maximum-Y boundaries, distinct from the bottom/top cap faces of an extruded object.
+- Append plant bottom|right|top|left after the rectangle and any at (...) placement. The plant selector stays canonical even when its side is renamed.
+- Append as name to preserve component sides under @body.name.top, @body.name.bottom, @body.name.left, and @body.name.right.
+- Deferred width/height arguments use _: a following @sketch.bottom or @sketch.top assignment supplies width; @sketch.left or @sketch.right supplies height. Renamed sides use their alias.
+
 **Related:** [`roundrect`](#roundrect).
 
 **More:** [sketch profiles](/docs/sketch-profiles#primitives).
@@ -696,6 +958,12 @@ sketch hole = circle(_);
 @hole.diameter = 12;
 ```
 
+**Behavior and limits**
+
+- circle(_) is supplied by a following @sketch.diameter = value assignment.
+- Retain a radius driver with @sketch.radius = value and an explicit diameter expression such as circle(2 * value). A radius assignment does not supply a deferred diameter slot.
+- A circle is a reusable sketch; extrude or cut creates the corresponding solid geometry.
+
 **Related:** [`ellipse`](#ellipse), [`extrude`](#extrude), [`cut`](#cut).
 
 **More:** [sketch profiles](/docs/sketch-profiles#primitives).
@@ -723,6 +991,12 @@ ellipse(width, height) at (x, y)
 sketch seal = ellipse(_, 20) at (8, 0);
 @seal.width = 40;
 ```
+
+**Behavior and limits**
+
+- Equal dimensions canonicalize to a circle; unequal dimensions remain exact ellipse curves through preview, Boolean regions, extrusion, and export.
+- Use _ with following @sketch.width and @sketch.height assignments to drive compact ellipse dimensions.
+- Can appear inside path(...), including as construction ellipse(...).
 
 **Related:** [`circle`](#circle), [`path`](#path), [`construction`](#construction).
 
@@ -784,6 +1058,10 @@ sketch gusset = triangle(30, 20);
 obj rib = extrude(gusset, 4);
 ```
 
+**Behavior and limits**
+
+- Use polygon(...) for triangles with arbitrary vertex positions.
+
 **Related:** [`polygon`](#polygon), [`wrap`](#wrap), [`extrude`](#extrude).
 
 **More:** [sketch profiles](/docs/sketch-profiles#primitives).
@@ -811,6 +1089,10 @@ polygon(points, origin: corner)
 ```bushscad
 sketch outline = polygon([(0, 0), (30, 0), (15, 26)]);
 ```
+
+**Behavior and limits**
+
+- Use path(...) when individual boundary names or constraints matter; use wrap(...) for hull, concavity, and smoothing options.
 
 **Related:** [`triangle`](#triangle), [`path`](#path), [`wrap`](#wrap).
 
@@ -849,6 +1131,12 @@ sketch label = word('FRONT', size: 8, font: 'sans', align: center);
 obj badge = extrude(label, 1.2);
 ```
 
+**Behavior and limits**
+
+- Comma-separated family stacks are tried in order. Explicit imported font assets remain deterministic across machines.
+- Argument labels are optional. Positional options follow size, font, alignment, then origin; center, left, right, and corner can be written as contextual words.
+- The profile follows the normal of its placement face.
+
 **Related:** [`extrude`](#extrude), [`cut`](#cut).
 
 **More:** [sketch profiles](/docs/sketch-profiles#word-sketch).
@@ -881,6 +1169,11 @@ obj body = extrude(footprint, 6);
 sketch lid = rect inset(5, @body.top);
 obj raised = extrude(lid, 2);
 ```
+
+**Behavior and limits**
+
+- Requires a parent sketching context; using inset without one reports a diagnostic.
+- The resulting width and height must both remain positive.
 
 **Related:** [`rect`](#rect), [`offset`](#offset).
 
@@ -926,8 +1219,11 @@ plane above = offset(distance, @reference);
 **Example**
 
 ```bushscad
-obj base = cube([40, 30, 5]);
-plane above = offset(10, @base.top);
+part spaced {
+  obj base = cube([40, 30, 5]);
+  plane above = offset(10, @base.top);
+  obj cap = extrude(rect(20, 10), 2, @above);
+}
 ```
 
 ##### Anchor-local offset
@@ -943,12 +1239,47 @@ plane above = offset(10, @base.top);
 **Example**
 
 ```bushscad
+obj base = cube([40, 30, 5]);
+sketch slot_profile = rect(8, 2);
 obj slot = cut(slot_profile, 3, @base.top.front_edge(offset: 8));
 ```
+
+**Behavior and limits**
+
+- For roundrect, the corner radius also changes by distance.
+- Other sketch inputs report an exact-support diagnostic; arbitrary path offsets are not implemented.
+- The offset: keyword on plane(...) or spatial references instead adjusts placement and does not resize a sketch.
 
 **Related:** [`inset`](#inset), [`rect`](#rect), [`circle`](#circle), [`roundrect`](#roundrect), [`plane`](#plane).
 
 **More:** [sketch profiles](/docs/sketch-profiles#primitives).
+
+#### `font`
+
+**Context.** Requires the named font file beside the source, under `fonts/`.
+
+**Purpose.** Imports a font asset under a name for generating text outline sketches.
+
+**Syntax**
+
+```bushscad
+font name = import './fonts/Font.ttf';
+```
+
+**Arguments**
+
+- `path`: Workspace font asset path, resolved relative to the declaring file.
+
+**Behavior and limits**
+
+- Use the font name in word(..., font: name). Font outlines become sketch geometry; missing assets produce diagnostics rather than silently supplying arbitrary glyphs.
+
+**Usage**
+
+```bushscad
+font label_font = import './fonts/Label.ttf';
+sketch text = word('TOP', size: 8, font: label_font);
+```
 
 ### Sketch paths and constraints
 
@@ -979,6 +1310,14 @@ sketch plate = path(
 );
 obj body = extrude(plate, 4);
 ```
+
+**Behavior and limits**
+
+- The first segment of a 2D path establishes start and end points; later segments may infer their start from the cursor.
+- Named segments survive supported solid operations as @object.segment.edges or @object.segment.center. plant requires a named element.
+- Multiple closed loops are supported. Whole-sketch operations use every detected body not excluded with ignore or ignoreClosed.
+- Explicitly close an open 2D outline before extrude, cut, revolve, or loft. Construction geometry does not form solid boundaries.
+- The separate path declaration accepts polyline and spline with 3D tuples. It does not accept the 2D path-local arc(...) constructor.
 
 **Related:** [`line`](#line), [`arc`](#arc), [`close`](#close), [`loop`](#loop), [`constraint`](#constraint), [`polyline`](#polyline), [`spline`](#spline).
 
@@ -1031,6 +1370,12 @@ sketch outline = path(
 );
 ```
 
+**Behavior and limits**
+
+- The first segment needs explicit start and end points. Later one-endpoint calls continue from the previous segment.
+- A list repeats cursor-inferred line segments in order. A named list uses the name for its first segment and suffixes _1, _2, etc. for later segments.
+- Name a segment to reference its .start and .end in constraints or its generated topology after solid construction.
+
 **Related:** [`path`](#path), [`arc`](#arc), [`close`](#close), [`construction`](#construction).
 
 **More:** [sketch profiles](/docs/sketch-profiles#path-sketch).
@@ -1064,6 +1409,11 @@ sketch cap = path(
 );
 ```
 
+**Behavior and limits**
+
+- A named arc exposes endpoints and radius/diameter constraints. Close the complete outline before using it for solid operations.
+- The separate 3D path declaration currently accepts polyline or spline, not arc(from: ..., to: ..., radius: ...).
+
 **Related:** [`line`](#line), [`path`](#path).
 
 **More:** [sketch profiles](/docs/sketch-profiles#arc-curve-primitives-in-sketches).
@@ -1092,6 +1442,11 @@ sketch triangle_outline = path(
   base = line((0, 0), (20, 0)), side = line(10, 15), return_edge = close()
 );
 ```
+
+**Behavior and limits**
+
+- Takes no arguments. Naming the closing edge makes it available to constraints and body selection.
+- Closing the outline is necessary for operations requiring a filled profile; an open path cannot silently become a solid.
 
 **Related:** [`path`](#path), [`line`](#line), [`loop`](#loop).
 
@@ -1127,6 +1482,13 @@ sketch plate = path(
 obj wall = extrude(plate.shell, 5);
 ```
 
+**Behavior and limits**
+
+- A feature name used directly selects the same regions as loop(feature). Earlier body aliases can be reused.
+- Body algebra: `+` unions, `-` subtracts, and `&` intersects regions. & binds more tightly; equal-precedence operators associate left to right.
+- Selected bodies work with normal extrude and cut. Wrapped, revolve, loft, sweep, and radial operations report diagnostics for selected bodies.
+- Same-sketch body lists are set unions, so overlapping or repeated selected regions contribute only once.
+
 **Related:** [`path`](#path), [`ignore`](#ignore), [`closed`](#closed), [`extrude`](#extrude), [`cut`](#cut).
 
 **More:** [sketch profiles](/docs/sketch-profiles#path-sketch).
@@ -1159,6 +1521,11 @@ sketch plate = path(
   hole = loop(hole_bottom), ignore(hole)
 );
 ```
+
+**Behavior and limits**
+
+- Body aliases must be declared before an ignore expression uses them.
+- This changes which regions whole-sketch operations consume; it does not delete the source curves.
 
 **Related:** [`loop`](#loop), [`ignoreClosed`](#ignoreclosed), [`path`](#path).
 
@@ -1193,6 +1560,10 @@ sketch plate = path(
 );
 ```
 
+**Behavior and limits**
+
+- Use loop(feature) or a direct named feature for selections that should survive changes in coordinates.
+
 **Related:** [`loop`](#loop), [`ignoreClosed`](#ignoreclosed).
 
 **More:** [sketch profiles](/docs/sketch-profiles#path-sketch).
@@ -1226,6 +1597,10 @@ sketch plate = path(
 );
 ```
 
+**Behavior and limits**
+
+- This is the legacy positional fallback; ignore(named_body) or ignore(loop(feature)) expresses selection through stable authored features.
+
 **Related:** [`ignore`](#ignore), [`closed`](#closed), [`loop`](#loop).
 
 **More:** [sketch profiles](/docs/sketch-profiles#path-sketch).
@@ -1258,6 +1633,11 @@ sketch plate = path(
 );
 ```
 
+**Behavior and limits**
+
+- Inside path(...), the qualifier supports line/arc segments and compact rect/circle/ellipse members.
+- Use construction curves for centerlines, radius scaffolds, and constrained references without adding material boundaries.
+
 **Related:** [`path`](#path), [`constraint`](#constraint), [`dimension`](#dimension).
 
 **More:** [sketch profiles](/docs/sketch-profiles#path-sketch).
@@ -1285,6 +1665,11 @@ path rail = polyline([(0, 0, 0), (0, 0, 30)]);
 sketch section = circle(3);
 obj rod = sweep(section along rail);
 ```
+
+**Behavior and limits**
+
+- This is a 3D path primitive, distinct from the 2D line(...) sketch constructor.
+- The OCCT sweep implementation uses a straight edge for two points and interpolates a B-spline through longer guides; sharp authored polyline corners are not preserved by that sweep implementation.
 
 **Related:** [`path`](#path), [`spline`](#spline), [`sweep`](#sweep).
 
@@ -1332,6 +1717,12 @@ sketch name = spline([(x1, y1), (x2, y2)]);
 sketch guide_line = spline([(0, 0), (20, 0)]);
 ```
 
+**Behavior and limits**
+
+- 3D guides are interpolated through the supplied points by the OCCT sweep implementation.
+- Exact sketch support currently requires exactly two points and lowers to a straight line profile. Multi-point 2D splines report a diagnostic.
+- The two-point sketch is open and cannot be used directly as a filled solid profile.
+
 **Related:** [`polyline`](#polyline), [`path`](#path), [`sweep`](#sweep), [`line`](#line).
 
 **More:** [solid creation](/docs/solid-creation#sweep-and-path-modeling).
@@ -1369,6 +1760,13 @@ sketch plate = path(
   constraint(right, length, 20, (48, 10)) as wall_height
 );
 ```
+
+**Behavior and limits**
+
+- Unary horizontal/vertical orient a line; binary forms align two points. Distance constraints accept axis: x or axis: y for component measurements.
+- Append as name to a dimensional constraint to expose a sketch-local live measurement. Names are unique, cannot shadow visible values, and may refer to other named dimensions independent of declaration order.
+- Cycles, unsupported local-dimension expressions, and division by zero report diagnostics.
+- Use dimension for a display-only reference measurement that never enters the solver.
 
 **Related:** [`dimension`](#dimension), [`distance`](#distance).
 
@@ -1411,6 +1809,13 @@ drawing top_sheet {
 }
 ```
 
+**Behavior and limits**
+
+- Reference dimensions never enter the constraint solver on their own.
+- A trailing as name exposes the live measurement for other driving expressions. Names are sketch-local, unique, and may not shadow visible value bindings.
+- Origin axes are fixed global axes, independent of a path origin(...) placement anchor.
+- Single-reference drawing dimensions accept width, height, or depth. A drawing annotation is not a driving sketch constraint; the sketch dimension(...) form has its own syntax.
+
 **Related:** [`constraint`](#constraint), [`distance`](#distance).
 
 **More:** [sketch profiles](/docs/sketch-profiles#sketch-constraint-system).
@@ -1442,6 +1847,12 @@ obj name = cube(width: x, depth: y, height: z);
 obj block = cube(12);
 ```
 
+**Behavior and limits**
+
+- Local X/Y are centered; height grows along local +Z from the bottom placement plane. An optional final @face.center argument moves and orients the primitive.
+- Use base_unit = mm for direct primitives: their current evaluator passes normalized numeric dimensions directly to the geometry bridge.
+- A bare cube(size); emits an unnamed solid. Use @cube(size).top to select a face on a temporary inline cube anywhere an @ reference is accepted.
+
 **Related:** [`cuboid`](#cuboid), [`rect`](#rect), [`extrude`](#extrude), [`roundedCuboid`](#roundedcuboid).
 
 **More:** [solid primitives](/docs/solid-primitives#direct-3d-primitives).
@@ -1470,6 +1881,11 @@ obj name = cuboid(width: x, depth: y, height: z);
 ```bushscad
 obj plate = cuboid(width: 60, depth: 40, height: 4);
 ```
+
+**Behavior and limits**
+
+- Local X/Y are centered; height grows along local +Z from the bottom placement plane. An optional final @face.center argument moves and orients the primitive.
+- Use base_unit = mm for direct primitives: their current evaluator passes normalized numeric dimensions directly to the geometry bridge.
 
 **Related:** [`cube`](#cube), [`roundedCuboid`](#roundedcuboid), [`extrude`](#extrude).
 
@@ -1501,6 +1917,12 @@ obj name = sphere(d: diameter);
 obj ball = sphere(10, 64);
 ```
 
+**Behavior and limits**
+
+- The first positional value sets the radius; d/diameter labels convert a diameter to radius.
+- The profile is sampled; increasing segments refines its meridian.
+- Use base_unit = mm for direct primitives: their current evaluator passes normalized numeric dimensions directly to the geometry bridge.
+
 **Related:** [`ellipsoid`](#ellipsoid), [`geodesicSphere`](#geodesicsphere), [`revolve`](#revolve).
 
 **More:** [solid primitives](/docs/solid-primitives#direct-3d-primitives).
@@ -1529,6 +1951,12 @@ obj name = ellipsoid([rx, ry, rz], segments);
 obj dome = ellipsoid(radius: [10, 10, 18], segments: 64);
 ```
 
+**Behavior and limits**
+
+- Current bridge revolves the X/Z profile and does not apply a distinct Y radius. Keep rx and ry equal for geometry that matches the declaration.
+- Placement uses the center at the authored local origin.
+- Use base_unit = mm for direct primitives: their current evaluator passes normalized numeric dimensions directly to the geometry bridge.
+
 **Related:** [`sphere`](#sphere), [`revolve`](#revolve).
 
 **More:** [solid primitives](/docs/solid-primitives#direct-3d-primitives).
@@ -1556,6 +1984,11 @@ obj name = geodesicSphere(radius, segments);
 ```bushscad
 obj ball = geodesicSphere(d: 20, segments: 48);
 ```
+
+**Behavior and limits**
+
+- Current geometry uses the same revolved meridian as sphere; it does not construct an icosahedral geodesic mesh.
+- Use base_unit = mm for direct primitives: their current evaluator passes normalized numeric dimensions directly to the geometry bridge.
 
 **Related:** [`sphere`](#sphere), [`polyhedron`](#polyhedron).
 
@@ -1588,6 +2021,11 @@ obj base = cube([30, 30, 4]);
 obj pin = cylinder(12, d: 6, @base.top.center);
 ```
 
+**Behavior and limits**
+
+- Local X/Y are centered; height grows along local +Z from the bottom placement plane. An optional final @face.center argument moves and orients the primitive.
+- Use base_unit = mm for direct primitives: their current evaluator passes normalized numeric dimensions directly to the geometry bridge.
+
 **Related:** [`cone`](#cone), [`frustum`](#frustum), [`cylinderElliptic`](#cylinderelliptic).
 
 **More:** [solid primitives](/docs/solid-primitives#direct-3d-primitives).
@@ -1618,6 +2056,12 @@ obj name = cylinderElliptic(height, radius, startRadius, endRadius, segments);
 obj oval = cylinderElliptic(20, [10, 6], segments: 48);
 ```
 
+**Behavior and limits**
+
+- Local X/Y are centered; height grows along local +Z from the bottom placement plane. An optional final @face.center argument moves and orients the primitive.
+- Current geometry is a compound of polygon faces, not a sewn analytic solid; boolean and solid-export use has this limitation.
+- Use base_unit = mm for direct primitives: their current evaluator passes normalized numeric dimensions directly to the geometry bridge.
+
 **Related:** [`ellipse`](#ellipse), [`extrude`](#extrude), [`loft`](#loft), [`cylinder`](#cylinder).
 
 **More:** [solid primitives](/docs/solid-primitives#direct-3d-primitives).
@@ -1645,6 +2089,11 @@ obj name = cone(height: h, d: diameter);
 ```bushscad
 obj tip = cone(height: 20, r: 8);
 ```
+
+**Behavior and limits**
+
+- Local X/Y are centered; height grows along local +Z from the bottom placement plane. An optional final @face.center argument moves and orients the primitive.
+- Use base_unit = mm for direct primitives: their current evaluator passes normalized numeric dimensions directly to the geometry bridge.
 
 **Related:** [`frustum`](#frustum), [`cylinder`](#cylinder).
 
@@ -1675,6 +2124,11 @@ obj name = frustum(height: h, r1: bottom, r2: top);
 obj reducer = frustum(height: 25, r1: 12, r2: 6);
 ```
 
+**Behavior and limits**
+
+- Local X/Y are centered; height grows along local +Z from the bottom placement plane. An optional final @face.center argument moves and orients the primitive.
+- Use base_unit = mm for direct primitives: their current evaluator passes normalized numeric dimensions directly to the geometry bridge.
+
 **Related:** [`cone`](#cone), [`cylinder`](#cylinder), [`loft`](#loft).
 
 **More:** [solid primitives](/docs/solid-primitives#direct-3d-primitives).
@@ -1704,6 +2158,12 @@ obj name = roundedCuboid([width, depth, height], radius, segments);
 obj case_body = roundedCuboid(size: [60, 40, 12], r: 4);
 ```
 
+**Behavior and limits**
+
+- Local X/Y are centered; height grows along local +Z from the bottom placement plane. An optional final @face.center argument moves and orients the primitive.
+- Top and bottom rims are not filleted. Use fillet for selected 3D edges.
+- Use base_unit = mm for direct primitives: their current evaluator passes normalized numeric dimensions directly to the geometry bridge.
+
 **Related:** [`roundrect`](#roundrect), [`extrude`](#extrude), [`fillet`](#fillet).
 
 **More:** [solid primitives](/docs/solid-primitives#direct-3d-primitives).
@@ -1730,6 +2190,12 @@ obj name = roundedCylinder(height, radius, radiusBottom, radiusTop, segments, ro
 ```bushscad
 obj pin = roundedCylinder(height: 20, r: 6, roundingRadius: 0);
 ```
+
+**Behavior and limits**
+
+- Local X/Y are centered; height grows along local +Z from the bottom placement plane. An optional final @face.center argument moves and orients the primitive.
+- For actual rounded rims, create a cylinder and apply fillet to its top/bottom edges.
+- Use base_unit = mm for direct primitives: their current evaluator passes normalized numeric dimensions directly to the geometry bridge.
 
 **Related:** [`cylinder`](#cylinder), [`fillet`](#fillet).
 
@@ -1759,6 +2225,12 @@ obj name = torus(majorRadius, minorRadius, majorSegments, minorSegments);
 obj ring = torus(majorRadius: 20, minorRadius: 3, minorSegments: 32);
 ```
 
+**Behavior and limits**
+
+- Origin is the ring center. Choose majorRadius greater than minorRadius for a non-self-intersecting ring.
+- The current evaluator does not consume majorSegments; minorSegments controls the sampled tube profile.
+- Use base_unit = mm for direct primitives: their current evaluator passes normalized numeric dimensions directly to the geometry bridge.
+
 **Related:** [`revolve`](#revolve), [`circle`](#circle).
 
 **More:** [solid primitives](/docs/solid-primitives#direct-3d-primitives).
@@ -1785,6 +2257,13 @@ obj name = polyhedron(points: [[x, y, z], ...], faces: [[i, j, k], ...]);
 ```bushscad
 obj tetra = polyhedron(points: [[0,0,0], [10,0,0], [0,10,0], [0,0,10]], faces: [[0,2,1], [0,1,3], [0,3,2], [1,2,3]]);
 ```
+
+**Behavior and limits**
+
+- Use planar non-degenerate loops with consistent outward winding and valid indices.
+- Current bridge builds a compound of separate faces; it does not sew them into a closed solid.
+- Placement preserves the authored local coordinate origin.
+- Use base_unit = mm for direct primitives: their current evaluator passes normalized numeric dimensions directly to the geometry bridge.
 
 **Related:** [`cube`](#cube), [`loft`](#loft).
 
@@ -1820,6 +2299,12 @@ sketch rib = rect(30, 4);
 obj brace = extrude(rib, 8 symmetric);
 ```
 
+**Behavior and limits**
+
+- Extrude adds material. Use cut to subtract a profile.
+- Bind topology with obj: later @name.top and detail operations refer to the object, not its source sketch.
+- Use comma followed by @placement in current call syntax.
+
 **Related:** [`cut`](#cut), [`wrap`](#wrap).
 
 **More:** [solid creation](/docs/solid-creation#extrude).
@@ -1850,6 +2335,11 @@ obj name = revolve(profile, angle around axis, radius: offset);
 sketch section = circle(6);
 obj ring = revolve(section, 360deg around z, radius: 20);
 ```
+
+**Behavior and limits**
+
+- The profile must be closed; keep its section clear of self-intersection about the axis.
+- An axis selector must resolve to one placement.
 
 **Related:** [`torus`](#torus), [`radial_extrude`](#radialextrude).
 
@@ -1885,6 +2375,13 @@ sketch section = rect(4, 3);
 obj rib = radial_extrude(section, axis: z, angle: 90, length: 20, radius: 15, curve: ease-in-out);
 ```
 
+**Behavior and limits**
+
+- Choose one extent mode: angle and length, between(a, b), or from and to placements with optional along path. Labels are optional and may be mixed with positional values. Do not combine modes.
+- Taper must be strictly between -89 and 89 degrees. Cubic-bezier X controls must be in [0,1].
+- The OCCT angle/length path rejects nonzero twist and taper. between: is parsed but unsupported by the geometry bridge; use angle:+length: or a placement bridge.
+- Use base_unit = mm for radial length/radius values: these currently pass directly from evaluated numbers into millimeter IR fields.
+
 **Related:** [`radial_cut`](#radialcut), [`revolve`](#revolve), [`sweep`](#sweep).
 
 **More:** [solid creation](/docs/solid-creation#radial-extrudes-and-cuts).
@@ -1915,6 +2412,11 @@ sketch foot = rect(40, 30);
 sketch neck = circle(16);
 obj transition = loft(foot, neck, height: 35);
 ```
+
+**Behavior and limits**
+
+- Only the first profile may have explicit placement. Later profiles must remain unplaced so the loft controls their section positions.
+- Guide input is an open sketch, distinct from a 3D path used by sweep.
 
 **Related:** [`sweep`](#sweep), [`extrude`](#extrude).
 
@@ -1947,6 +2449,12 @@ path rail = polyline([(0,0,0), (0,0,30)]);
 obj rod = sweep(section along rail, orientation: default);
 ```
 
+**Behavior and limits**
+
+- The section must be closed. Tight bends or sharp corners can make a section intersect itself.
+- up: is not an accepted sweep argument in the current parser.
+- For a groove, use an inline sweep as the tool in cut(sweep(...), @target).
+
 **Related:** [`path`](#path), [`cut`](#cut).
 
 **More:** [solid creation](/docs/solid-creation#sweep-and-path-modeling).
@@ -1976,6 +2484,13 @@ wrap(points, intent?, rounded: radius, tension: value, tolerance: distance)
 ```bushscad
 sketch outline = wrap([(-20, -10), (20, -10), (20, 10), (0, 4), (-20, 10)], ordered, rounded: 2);
 ```
+
+**Behavior and limits**
+
+- ordered preserves point order; convex forms the outer hull and bows generated spans outward; concave retains authored dents and bows spans inward; smooth rounds the outline with tangent blends.
+- Wrap sketches are always closed. Named-edge authoring belongs in path(...).
+- convex and concave flex only spans generated by wrap; they do not modify authored path lines or arcs.
+- The sketch constructor above is distinct from operation forms such as extrude(sketch, depth wrap target.curved).
 
 **Related:** [`path`](#path), [`extrude`](#extrude).
 
@@ -2009,6 +2524,12 @@ surface cap = fill(profile);
 obj lid = thicken(cap, 2);
 ```
 
+**Behavior and limits**
+
+- Bare faces preserve inner wires; .perimeter uses only the outer loop; .edges rebuilds classified outer and inner loops.
+- Open, disconnected, ambiguous, or multi-target selections are errors. A corner or .center point cannot supply a closed boundary.
+- An open surface has no solid thickness. Use thicken to turn it into a solid.
+
 **Related:** [`thicken`](#thicken).
 
 **More:** [solid editing](/docs/solid-editing#surface-operations).
@@ -2039,6 +2560,11 @@ surface cap = fill(profile);
 surface raised = offset_surface(cap, 2);
 ```
 
+**Behavior and limits**
+
+- This operation translates the whole surface along one normal. It is not a general variable-normal offset of a curved surface.
+- Side-face fills retain their own orientation; their offsets do not use world Z.
+
 **Related:** [`fill`](#fill), [`thicken`](#thicken), [`offset`](#offset).
 
 **More:** [solid editing](/docs/solid-editing#surface-operations).
@@ -2068,9 +2594,37 @@ sketch profile = rect(30, 20);
 obj lid = thicken(fill(profile), 2);
 ```
 
+**Behavior and limits**
+
+- Thickness is one-sided from the source surface. This is a prism operation, not general curved-surface shell thickening.
+- The result is a solid-producing obj and can be an inline solid tool for cut.
+
 **Related:** [`fill`](#fill), [`offset_surface`](#offsetsurface), [`shell`](#shell).
 
 **More:** [solid editing](/docs/solid-editing#surface-operations).
+
+#### `surface`
+
+**Purpose.** Declares open surface geometry from a closed boundary or another offset surface.
+
+**Syntax**
+
+```bushscad
+surface name = fill(boundary);
+surface name = offset_surface(surface, distance);
+```
+
+**Behavior and limits**
+
+- A surface is not a closed solid. Use thicken to create material thickness. The boundary must satisfy the selected surface operation's topology requirements.
+
+**Usage**
+
+```bushscad
+sketch outline = rect(20, 10);
+surface skin = fill(outline);
+obj plate = thicken(skin, 2);
+```
 
 ### Solid editing
 
@@ -2103,6 +2657,12 @@ sketch bore = circle(5);
 obj hole = cut(bore, through, @base.top.center);
 ```
 
+**Behavior and limits**
+
+- Bare through infers the body from placement. Placement arguments accept @ arrays, wildcards, and selector variables.
+- An identifier is interpreted as a solid tool only in cut(name, @placement). Inline solid tools are temporary; declared tools remain visible unless declared with ref.
+- Cut faces belong to the new obj name; through cuts have no bottom face. Features placed on cut faces follow the inward-facing cut normal.
+
 **Related:** [`extrude`](#extrude), [`radial_cut`](#radialcut).
 
 **More:** [solid editing](/docs/solid-editing#cut).
@@ -2117,6 +2677,8 @@ obj hole = cut(bore, through, @base.top.center);
 fuse(first, second, ...);
 ```
 
+**Behavior.** Call `fuse` inside a part or reusable component body.
+
 **Arguments**
 
 - `first, second, ...`: Two or more named solid objects to combine.
@@ -2126,9 +2688,11 @@ fuse(first, second, ...);
 **Usage**
 
 ```bushscad
-obj base = cube([30, 20, 6]);
-obj boss = cylinder(8, d: 10);
-fuse(base, boss);
+part joined {
+  obj base = cube([30, 20, 6]);
+  obj boss = cylinder(8, d: 10);
+  fuse(base, boss);
+}
 ```
 
 **Related:** [`cut`](#cut).
@@ -2166,6 +2730,14 @@ sketch slot = rect(3, 2);
 obj groove = radial_cut(slot, axis: z, from: base.top.center, angle: 90, length: 5, radius: 10);
 ```
 
+**Behavior and limits**
+
+- Choose one extent mode: angle and length, between(a, b), or from and to placements with optional along path. Labels are optional and may be mixed with positional values. Do not combine modes.
+- Taper must be strictly between -89 and 89 degrees. Cubic-bezier X controls must be in [0,1].
+- The OCCT angle/length path rejects nonzero twist and taper. between: is parsed but unsupported by the geometry bridge; use angle:+length: or a placement bridge.
+- Use base_unit = mm for radial length/radius values: these currently pass directly from evaluated numbers into millimeter IR fields.
+- Requires a starting placement or an active placement context to identify the body to subtract from.
+
 **Related:** [`radial_extrude`](#radialextrude), [`cut`](#cut).
 
 **More:** [solid creation](/docs/solid-creation#radial-extrudes-and-cuts).
@@ -2194,6 +2766,14 @@ sketch name = fillet(profile, radius);
 obj base = cube([40, 30, 8]);
 fillet(@base.top.edges, 1);
 ```
+
+**Behavior and limits**
+
+- Face, perimeter, edge, array, wildcard, and selector-variable targets expand in stable source order and are de-duplicated.
+- An object operation can be built inline in the @ target, for example fillet(@cube(10).top, 2);. The inline result has no reusable source name.
+- @body.(edge1, edge2) selects generated crossings; append [n] to select one.
+- Modifier targets cannot contain placement offsets. .perimeter excludes inner loops, while .edges includes them.
+- The old fillet: statement form is removed; use the call form.
 
 **Related:** [`chamfer`](#chamfer), [`roundrect`](#roundrect).
 
@@ -2224,6 +2804,12 @@ obj plate = cube([40, 30, 8]);
 chamfer(@plate.bottom.edges, 1);
 }
 ```
+
+**Behavior and limits**
+
+- Face, perimeter, edge, array, wildcard, and selector-variable targets expand in stable source order and are de-duplicated.
+- @body.(edge1, edge2)[n] selects one generated crossing. Object-wide .perimeter selects outer-face loops.
+- Large offsets can exceed available face widths. Targets cannot carry placement offsets.
 
 **Related:** [`fillet`](#fillet), [`draft`](#draft).
 
@@ -2258,6 +2844,12 @@ shell(box, 2, top);
 }
 ```
 
+**Behavior and limits**
+
+- Labels are optional; positional values follow object, thickness, and open-face order.
+- Shelling uses the current body after previous operations; thickness must fit its geometry.
+- Available at file scope and inside parts, functions, loops, and branches wherever statements are accepted.
+
 **Related:** [`thicken`](#thicken), [`cut`](#cut).
 
 **More:** [solid editing](/docs/solid-editing#shell).
@@ -2288,6 +2880,12 @@ obj base = cube([40, 30, 20]);
 draft(@base.sides, 2deg);
 }
 ```
+
+**Behavior and limits**
+
+- Draft changes whole faces. It is not an edge bevel.
+- Pass a face reference with @. Labels are optional and can select slots.
+- Available at file scope and inside parts, functions, loops, and branches wherever statements are accepted.
 
 **Related:** [`chamfer`](#chamfer), [`fillet`](#fillet).
 
@@ -2325,6 +2923,11 @@ part fastener {
 }
 ```
 
+**Behavior and limits**
+
+- Use this as a body statement after creating the target. It is not an object constructor.
+- The removed depth: argument is rejected; use length:. A cut target supplies its recorded placement axis.
+
 **Related:** [`cut`](#cut), [`extrude`](#extrude).
 
 **More:** [solid editing](/docs/solid-editing#thread).
@@ -2355,6 +2958,13 @@ obj plate = cube([40, 30, 8]);
 obj mount = hole(M3.clearance, through, @plate.top.center);
 ```
 
+**Behavior and limits**
+
+- Hardware tables are built in; use std.hardware.metric is optional documentation of intent.
+- Counterbores emit a larger head recess and a clearance cut. Current countersink lowering emits the clearance cut only; it does not build a conical seat.
+- The tap preset supplies a cylindrical drill diameter. It does not cut a helical thread; use thread separately when needed.
+- Linear pattern replays the generated hole recipe.
+
 **Related:** [`heatset_insert`](#heatsetinsert), [`thread`](#thread), [`pattern`](#pattern).
 
 **More:** [solid editing](/docs/solid-editing#hole-system-and-hardware-library).
@@ -2384,6 +2994,10 @@ obj name = heatset_insert(M3, @placement);
 obj boss = cylinder(12, d: 12);
 obj insert_pocket = heatset_insert(M3, depth: 5, @boss.top.center);
 ```
+
+**Behavior and limits**
+
+- Uses the preset outer diameter for the pocket and produces insert display metadata. Check the selected preset against the insert being used.
 
 **Related:** [`hole`](#hole), [`cut`](#cut).
 
@@ -2419,6 +3033,10 @@ obj base = cube([30, 20, 4]);
 place(peg, @base.top.center);
 ```
 
+**Behavior and limits**
+
+- Generated refs default to their planted side or bottom.center. Appended rotations occur before anchor snapping. Add as instance to retain a name for the placed result.
+
 **Related:** [`fn`](#fn), [`rotate`](#rotate).
 
 **More:** [parts and assemblies](/docs/parts-and-assemblies#basic-placement).
@@ -2441,6 +3059,8 @@ place(component) rotate(x: angle, y: angle, z: angle);
 **Example**
 
 ```bushscad
+ref bracket { obj body = cube([12, 8, 4]); }
+obj base = cube([40, 30, 5]);
 place(bracket, @base.top.center) rotate(90deg);
 ```
 
@@ -2479,8 +3099,13 @@ transform(target, rotate(angle: degrees, around: axis));
 **Example**
 
 ```bushscad
+obj block = cube([20, 10, 4]);
 transform(block, rotate(angle: 45deg, around: z));
 ```
+
+**Behavior and limits**
+
+- The placement suffix rotates before anchor snapping. Standalone rotation targets a named object or the latest placed instance of a component. Select anchors carefully when later operations depend on rotated topology.
 
 **Related:** [`place`](#place), [`transform`](#transform).
 
@@ -2531,9 +3156,15 @@ pattern(holeObject, linear, count, spacing);
 
 ```bushscad
 use std.hardware.metric;
+obj base = cube([100, 30, 5]);
 obj mount = hole(M3.clearance, through base, @base.top(x: 10, y: 10));
 pattern(mount, linear, 4, 20);
 ```
+
+**Behavior and limits**
+
+- The original instance is retained; additional copies begin at the next spacing/angle.
+- Linear patterns of hardware holes replay their cut recipes on the target body.
 
 **Related:** [`radial`](#radial), [`mirror`](#mirror).
 
@@ -2565,6 +3196,11 @@ obj block = cube([10, 8, 4]);
 transform(block, translate(15));
 mirror(block, X);
 ```
+
+**Behavior and limits**
+
+- The source object remains; mirror adds a reflected body.
+- Use uppercase X/Y/Z for the world-plane shorthand. Face arguments do not take a leading @.
 
 **Related:** [`transform`](#transform), [`pattern`](#pattern).
 
@@ -2599,6 +3235,10 @@ obj block = cube([20, 10, 4]);
 transform(block, translate(x: 10, y: 5));
 transform(block, rotate(angle: 45deg, around: z));
 ```
+
+**Behavior and limits**
+
+- Transform changes the existing body. To generate repeated copies, use pattern or mirror.
 
 **Related:** [`rotate`](#rotate), [`mirror`](#mirror), [`pattern`](#pattern).
 
@@ -2667,6 +3307,10 @@ obj block = cube([20, 10, 4]);
 mirror(block, plane(center));
 ```
 
+**Behavior and limits**
+
+- Named plane declarations are body-local and use comma + @ reference syntax. Named planes can be chained and supplied as operation placements.
+
 **Related:** [`offset`](#offset), [`pos`](#pos).
 
 **More:** [references and placement](/docs/references-and-placement#planes).
@@ -2704,9 +3348,173 @@ obj hole = cut(circle(4), through, @base.top.center(radius: 10, angle: 45deg));
 obj second_hole = cut(circle(4), through, @base.top.center(10, 45deg));
 ```
 
+**Behavior and limits**
+
+- Select .center explicitly for a center-relative offset. The surface anchor and plane orientation determine the frame; coordinates are not arbitrary world XYZ values.
+
 **Related:** [`plane`](#plane).
 
 **More:** [references and placement](/docs/references-and-placement#positional-placement).
+
+#### `origin`
+
+**Purpose.** Selects a side of the active XY, XZ, or YZ workplane at the world origin.
+
+**Syntax**
+
+```bushscad
+@origin.direction
+@origin.direction(x: dx, y: dy)
+@origin.direction(radius: r, angle: a)
+@origin.direction(r, angle_deg)
+```
+
+**Arguments**
+
+- `direction`: One of top, bottom, front, back, left, or right.
+- `offset`: Optional Cartesian x/y or polar radius/angle offset measured in the workplane frame.
+
+**Behavior and limits**
+
+- The file-level workplane setting selects the coordinate frame. Work-origin placement is useful when a solid face is not the intended reference.
+
+**Usage**
+
+```bushscad
+workplane = XZ;
+ref bracket { obj body = cube([12, 8, 4]); }
+place(bracket, @origin.top(x: 12, y: -4));
+place(bracket, @origin.front(20, 45deg));
+```
+
+#### `at`
+
+**Purpose.** Offsets a profile within its two-dimensional sketch plane.
+
+**Syntax**
+
+```bushscad
+profile at (x, y)
+constraint(...) at offset
+```
+
+**Arguments**
+
+- `x, y`: Local sketch offsets in length units, independent of 3D face placement.
+
+**Behavior and limits**
+
+- The suffix applies to the preceding sketch term before composition. Dimension annotations also use at for their display offset. Use @target for three-dimensional operation placement.
+
+**Usage**
+
+```bushscad
+sketch plate = rect(40, 30) - circle(6) at (10, 0);
+```
+
+#### `plant`
+
+**Purpose.** Selects the sketch side used as the default planted edge when placing generated geometry.
+
+**Syntax**
+
+```bushscad
+rect(width, height) plant bottom
+rect(width, height) at (x, y) plant side
+```
+
+**Arguments**
+
+- `side`: One of bottom, right, top, left for a compact rectangle, or a supported named path line.
+
+**Behavior and limits**
+
+- Write the suffix after any at placement. A component can override the default with a source anchor. This marks a placement preference rather than rotating the authored sketch.
+
+**Usage**
+
+```bushscad
+ref tab {
+  sketch body = rect(20, 8) plant bottom;
+  obj body = extrude(body, 3);
+}
+place(tab);
+```
+
+#### `rotateX`
+
+**Purpose.** Appends a rotation about the x axis before component anchor snapping.
+
+**Syntax**
+
+```bushscad
+place(component, @target) rotateX(angle);
+```
+
+**Arguments**
+
+- `angle`: Rotation in degrees; use a deg suffix for clarity.
+
+**Behavior and limits**
+
+- This is a placement suffix. Use rotate target angle around axis for an already-created object.
+
+**Usage**
+
+```bushscad
+ref tab { obj body = cube([20, 8, 3]); }
+place(tab) rotateX(90deg);
+```
+
+#### `rotateY`
+
+**Purpose.** Appends a rotation about the y axis before component anchor snapping.
+
+**Syntax**
+
+```bushscad
+place(component, @target) rotateY(angle);
+```
+
+**Arguments**
+
+- `angle`: Rotation in degrees; use a deg suffix for clarity.
+
+**Behavior and limits**
+
+- This is a placement suffix. Use rotate target angle around axis for an already-created object.
+
+**Usage**
+
+```bushscad
+ref tab { obj body = cube([20, 8, 3]); }
+place(tab) rotateY(90deg);
+```
+
+#### `rotateZ`
+
+**Purpose.** Appends a rotation about the z axis before component anchor snapping.
+
+**Syntax**
+
+```bushscad
+place(component, @target) rotateZ(angle);
+```
+
+**Arguments**
+
+- `angle`: Rotation in degrees; use a deg suffix for clarity.
+
+**Behavior and limits**
+
+- This is a placement suffix. Use rotate target angle around axis for an already-created object.
+
+**Usage**
+
+```bushscad
+ref tab { obj body = cube([20, 8, 3]); }
+place(tab) rotateZ(90deg);
+```
 
 ### Loops and iteration
 
@@ -2797,6 +3605,8 @@ joint_type name(moving, fixed) {
 Slider motion uses length values:
 
 ```bushscad
+part drawer { obj body = cube([20, 15, 5]); }
+part case { obj body = cube([30, 25, 8]); }
 slider drawer_slide(@drawer.front, @case.front) {
   range = 0mm..80mm;
 }
@@ -2805,10 +3615,20 @@ slider drawer_slide(@drawer.front, @case.front) {
 Revolute motion uses angle values:
 
 ```bushscad
+part lid { obj body = cube([20, 15, 5]); }
+part case { obj body = cube([30, 25, 8]); }
 revolute lid_hinge(@lid.right, @case.right) {
   range = -90deg..90deg;
 }
 ```
+
+**Behavior and limits**
+
+- `range(end)` starts at 0 and uses a step of 1.
+- `range(start, end)` starts at start and uses a step of 1.
+- `range(start, end, step)` uses the supplied positive finite step.
+- All forms stop before end; descending iteration is not implemented.
+- The minimum and maximum are inclusive. Use length units for slider and planar joints, and angle units for revolute and ball joints.
 
 #### `grid`
 
@@ -2838,6 +3658,10 @@ part sample {
   }
 }
 ```
+
+**Behavior and limits**
+
+- Without spacing, values are zero-based indices. Nonzero spacing scales each axis in the body. A where filter still sees column/row indices, so grid spacing does not change index-based filtering.
 
 **Related:** [`radial`](#radial).
 
@@ -2872,6 +3696,10 @@ part sample {
 }
 ```
 
+**Behavior and limits**
+
+- Angle k is start + k * sweep / count. The terminal angle is excluded, avoiding a duplicate at 360 degrees.
+
 **Related:** [`pos`](#pos), [`pattern`](#pattern).
 
 **More:** [language basics](/docs/language-basics#radial-loop).
@@ -2903,6 +3731,10 @@ part sample {
 }
 ```
 
+**Behavior and limits**
+
+- The first binding receives the index and the second receives the value. With a single binding, the current evaluator binds the value only.
+
 **Related:** [`range`](#range).
 
 **More:** [language basics](/docs/language-basics#enumerate).
@@ -2923,8 +3755,8 @@ assert(condition, severity: error, message: 'message');
 
 **Arguments**
 
-- `condition`: Boolean/comparison expression; supported geometry queries are evaluated after the build.
-- `severity`: Defaults to error; warning reports a problem while allowing the build to succeed.
+- `condition`: Boolean/comparison expression; known values evaluate during source compilation, and supported unresolved geometry queries defer until after the build.
+- `severity`: Defaults to error. Deferred geometry warnings permit a successful build; false assertions resolved during source evaluation currently fail compilation even with warning severity.
 - `message`: Optional explanation shown with the source span.
 
 **Syntax guide.** [Design assertions](/docs/validation-and-fits#design-validation-assert).
@@ -2935,6 +3767,10 @@ assert(condition, severity: error, message: 'message');
 var wall = 2;
 assert(wall >= 1.6, warning: 'Wall is below the design target');
 ```
+
+**Behavior and limits**
+
+- An error-level failure causes the build to report failure; the editor can retain its last good preview. Queries have implementation-specific measurement limits documented separately.
 
 **Related:** [`volume`](#volume), [`wall_thickness`](#wallthickness).
 
@@ -2990,6 +3826,14 @@ sketch profile = path(
 );
 ```
 
+**Behavior and limits**
+
+- Driving component distances preserve the points' authored side of each other.
+- origin.x_axis measures signed orthogonal distance to y = 0; origin.y_axis measures it to x = 0. Displayed values remain positive.
+- The global origin is (0, 0), independent of path origin(...) placement metadata.
+- Current OCCT evaluation looks up whole shape names and returns a nonnegative distance in millimetres. This name also denotes a sketch constraint; see constraint for driving dimensions.
+- Use geometry queries in assertions. Some queries use available metrics during source evaluation; distance, clearance, and wall_thickness defer to built geometry.
+
 **Related:** [`constraint`](#constraint), [`dimension`](#dimension), [`assert`](#assert), [`fit_ok`](#fitok).
 
 **More:** [validation and fits](/docs/validation-and-fits#geometry-query-functions).
@@ -3018,6 +3862,11 @@ obj lid = cube([20, 10, 4], @plane(body.top, offset: 1));
 assert(clearance(body, lid) >= 0.8);
 ```
 
+**Behavior and limits**
+
+- The current bridge uses the same unsigned minimum-distance query as distance. It does not yet return negative penetration depth for overlapping solids.
+- Use geometry queries in assertions. Some queries use available metrics during source evaluation; distance, clearance, and wall_thickness defer to built geometry.
+
 **Related:** [`assert`](#assert), [`fit_ok`](#fitok).
 
 **More:** [validation and fits](/docs/validation-and-fits#geometry-query-functions).
@@ -3045,13 +3894,18 @@ obj body = cube([20, 10, 8]);
 assert(bounding_box(body) >= 1000);
 ```
 
+**Behavior and limits**
+
+- Current assertions receive width × height × depth in mm³, not an object with width/height/depth fields. This differs from older reference descriptions.
+- Use geometry queries in assertions. Some queries use available metrics during source evaluation; distance, clearance, and wall_thickness defer to built geometry.
+
 **Related:** [`assert`](#assert), [`fit_ok`](#fitok).
 
 **More:** [validation and fits](/docs/validation-and-fits#geometry-query-functions).
 
 #### `volume`
 
-**Purpose.** Returns the volume of a built solid.
+**Purpose.** Queries solid volume, using dimension metrics when available.
 
 **Syntax**
 
@@ -3072,13 +3926,18 @@ obj body = cube([20, 10, 8]);
 assert(volume(body) >= 1000);
 ```
 
+**Behavior and limits**
+
+- The OCCT query reports volume in mm³. Use a closed solid; this is a geometry property rather than a render-mesh bounding-box estimate.
+- Use geometry queries in assertions. Some queries use available metrics during source evaluation; distance, clearance, and wall_thickness defer to built geometry.
+
 **Related:** [`assert`](#assert), [`fit_ok`](#fitok).
 
 **More:** [validation and fits](/docs/validation-and-fits#geometry-query-functions).
 
 #### `face_area`
 
-**Purpose.** Returns the total surface area of a built shape.
+**Purpose.** Queries face area from available metrics, or surface area from a built shape.
 
 **Syntax**
 
@@ -3098,6 +3957,11 @@ face_area(body)
 obj body = cube([20, 10, 8]);
 assert(face_area(body) >= 100);
 ```
+
+**Behavior and limits**
+
+- The current bridge resolves a face-qualified argument back to its root shape, so this query may measure total shape surface area rather than only the named face. Values are in mm².
+- Use geometry queries in assertions. Some queries use available metrics during source evaluation; distance, clearance, and wall_thickness defer to built geometry.
 
 **Related:** [`assert`](#assert), [`fit_ok`](#fitok).
 
@@ -3126,6 +3990,11 @@ obj body = cube([20, 10, 8]);
 assert(wall_thickness(body) >= 1.6);
 ```
 
+**Behavior and limits**
+
+- The current bridge uses the minimum positive face-to-face separation above its tolerance. This is an approximation in millimetres, not a complete local thickness analysis.
+- Use geometry queries in assertions. Some queries use available metrics during source evaluation; distance, clearance, and wall_thickness defer to built geometry.
+
 **Related:** [`assert`](#assert), [`fit_ok`](#fitok).
 
 **More:** [validation and fits](/docs/validation-and-fits#geometry-query-functions).
@@ -3149,13 +4018,64 @@ fit_ok(fit_name, target_name)
 **Usage**
 
 ```bushscad
+obj bore = cylinder(10, d: 8);
 fit(clearance, bolt, through, bore);
 assert(fit_ok(bolt, bore), warning: 'Check clearance');
 ```
 
+**Behavior and limits**
+
+- Uses the resolved offset and distance/clearance query selected for the fit kind. It inherits current query limitations, including unsigned clearance; it is not a physical press-fit simulation.
+
 **Related:** [`distance`](#distance), [`clearance`](#clearance), [`assert`](#assert).
 
 **More:** [validation and fits](/docs/validation-and-fits#fitok-in-assertions).
+
+#### `draft_angle`
+
+**Purpose.** A recognized validation-query name whose OCCT measurement is not implemented.
+
+**Syntax**
+
+```bushscad
+draft_angle(face)
+```
+
+**Behavior and limits**
+
+- Do not rely on this query to validate draft angles; the current OCCT handler has no measurement implementation. Use explicit design parameters until implemented.
+- Use geometry queries in assertions. Some queries use available metrics during source evaluation; distance, clearance, and wall_thickness defer to built geometry.
+
+**Usage**
+
+```bushscad
+obj body = cube([20, 10, 8]);
+// first and second below denote existing built shape names when required.
+assert(2deg >= 1deg);
+```
+
+#### `fillet_radius`
+
+**Purpose.** A recognized validation-query name whose OCCT measurement is not implemented.
+
+**Syntax**
+
+```bushscad
+fillet_radius(edges)
+```
+
+**Behavior and limits**
+
+- Do not treat this as a measured blend radius. Assert the authored radius parameter until a geometry measurement handler is available.
+- Use geometry queries in assertions. Some queries use available metrics during source evaluation; distance, clearance, and wall_thickness defer to built geometry.
+
+**Usage**
+
+```bushscad
+obj body = cube([20, 10, 8]);
+// first and second below denote existing built shape names when required.
+assert(1 <= 2);
+```
 
 ### User-defined functions
 
@@ -3185,6 +4105,10 @@ fn plate(w, h: 20) {
 place(plate(40));
 ```
 
+**Behavior and limits**
+
+- Statements before return prepare sketches and values. A final return block emits the result entries. Place the call to supply a target for returned operations that omit one.
+
 **Related:** [`place`](#place).
 
 **More:** [language basics](/docs/language-basics#global-function).
@@ -3206,8 +4130,27 @@ fixed name(movingReference, supportingReference) { }
 **Usage**
 
 ```bushscad
+part arm {
+  obj solid = cube([20, 15, 5]);
+  @mount = @solid.top.center;
+}
+part frame {
+  obj solid = cube([20, 15, 5]);
+  @mount = @solid.top.center;
+}
 fixed frame_joint(@arm.mount, @frame.mount) { }
 ```
+
+**Arguments**
+
+- `moving reference`: The independently rendered part transformed by the preview control.
+- `support reference`: The stationary side used to describe the relationship.
+
+**Behavior and limits**
+
+- Fixing a point locks its coordinates. Fixing a segment fixes both endpoints and, for an arc, its radius, locking both size and position.
+- Use a fixed point to establish a sketch reference while allowing other geometry to remain driven by dimensions.
+- Range and default values use no motion. Preview motion does not alter authored geometry or create an animated STEP export.
 
 #### `revolute`
 
@@ -3224,11 +4167,28 @@ revolute name(movingAxis, supportingAxis) { range = minimum..maximum; }
 **Usage**
 
 ```bushscad
+part lid {
+  obj solid = cube([20, 15, 5]);
+  @hinge_axis = @solid.top.center;
+}
+part housing {
+  obj solid = cube([20, 15, 5]);
+  @hinge_axis = @solid.top.center;
+}
 revolute hinge(@lid.hinge_axis, @housing.hinge_axis) {
   range = 0deg..120deg;
   default = 15deg;
 }
 ```
+
+**Arguments**
+
+- `moving reference`: The independently rendered part transformed by the preview control.
+- `support reference`: The stationary side used to describe the relationship.
+
+**Behavior and limits**
+
+- Range and default values use angles. Preview motion does not alter authored geometry or create an animated STEP export.
 
 #### `slider`
 
@@ -3245,14 +4205,31 @@ slider name(movingAxis, supportingAxis) { range = minimum..maximum; }
 **Usage**
 
 ```bushscad
+part drawer {
+  obj solid = cube([20, 15, 5]);
+  @rail = @solid.top.center;
+}
+part case {
+  obj solid = cube([20, 15, 5]);
+  @rail = @solid.top.center;
+}
 slider drawer(@drawer.rail, @case.rail) {
   range = 0mm..80mm;
 }
 ```
 
+**Arguments**
+
+- `moving reference`: The independently rendered part transformed by the preview control.
+- `support reference`: The stationary side used to describe the relationship.
+
+**Behavior and limits**
+
+- Range and default values use lengths. Preview motion does not alter authored geometry or create an animated STEP export.
+
 #### `planar`
 
-**Purpose.** Allows translation within a shared plane.
+**Purpose.** Declares planar motion. The preview currently exposes one scalar translation along the resolved axis.
 
 **Syntax guide.** [Joint types](/docs/parts-and-assemblies#joint-types).
 
@@ -3265,14 +4242,31 @@ planar name(movingReference, supportingReference) { range = minimum..maximum; }
 **Usage**
 
 ```bushscad
-planar carriage(@carriage.base, @frame.guide) {
+part carriage {
+  obj solid = cube([20, 15, 5]);
+  @base = @solid.top.center;
+}
+part frame {
+  obj solid = cube([20, 15, 5]);
+  @top = @solid.top.center;
+}
+planar carriage(@carriage.base, @frame.top) {
   range = 0mm..40mm;
 }
 ```
 
+**Arguments**
+
+- `moving reference`: The independently rendered part transformed by the preview control.
+- `support reference`: The stationary side used to describe the relationship.
+
+**Behavior and limits**
+
+- Range and default values use lengths. Preview motion does not alter authored geometry or create an animated STEP export.
+
 #### `ball`
 
-**Purpose.** Allows three-axis rotation without translation.
+**Purpose.** Declares ball motion. The preview currently exposes one scalar rotation about the resolved axis.
 
 **Syntax guide.** [Joint types](/docs/parts-and-assemblies#joint-types).
 
@@ -3285,10 +4279,27 @@ ball name(movingPoint, supportingPoint) { range = minimum..maximum; }
 **Usage**
 
 ```bushscad
+part head {
+  obj solid = cube([20, 15, 5]);
+  @center = @solid.top.center;
+}
+part body {
+  obj solid = cube([20, 15, 5]);
+  @neck = @solid.top.center;
+}
 ball ball_joint(@head.center, @body.neck) {
   range = 0deg..60deg;
 }
 ```
+
+**Arguments**
+
+- `moving reference`: The independently rendered part transformed by the preview control.
+- `support reference`: The stationary side used to describe the relationship.
+
+**Behavior and limits**
+
+- Range and default values use angles. Preview motion does not alter authored geometry or create an animated STEP export.
 
 #### `default`
 
@@ -3305,10 +4316,129 @@ joint_type name(movingReference, supportingReference) { default = value; }
 **Usage**
 
 ```bushscad
+part drawer {
+  obj solid = cube([20, 15, 5]);
+  @rail = @solid.top.center;
+}
+part case {
+  obj solid = cube([20, 15, 5]);
+  @rail = @solid.top.center;
+}
 slider drawer(@drawer.rail, @case.rail) {
   range = 0mm..80mm;
   default = 20mm;
 }
+```
+
+**Behavior and limits**
+
+- The value must lie within the joint range when one is present.
+
+### Imported geometry repair
+
+#### `shape`
+
+**Purpose.** Imports external CAD geometry under a name for placement and geometry operations.
+
+**Syntax**
+
+```bushscad
+import shape name = './asset.step';
+```
+
+**Arguments**
+
+- `name`: Local imported-shape identifier.
+- `path`: Quoted asset path resolved relative to the source file.
+
+**Behavior and limits**
+
+- The workspace must provide the referenced asset. Use a ref wrapper when imported geometry needs local healing, defeaturing, or anchors.
+
+**Context.** Requires `motor.step` beside the source file.
+
+**Usage**
+
+```bushscad
+import shape motor = './motor.step';
+place(motor);
+```
+
+#### `heal`
+
+**Purpose.** Runs OCCT shape repair with an explicit tolerance on an existing shape.
+
+**Syntax**
+
+```bushscad
+heal object tolerance: distance;
+heal tolerance: distance; // inside a ref wrapper
+```
+
+**Arguments**
+
+- `object`: Existing target shape; omitted only when a ref wrapper supplies the target.
+- `tolerance`: Repair tolerance in length units; use a small value appropriate to the source geometry.
+
+**Behavior and limits**
+
+- Repair replaces the target shape and refreshes its topology labels. It can fail when shape fixing cannot produce a valid result.
+
+**Usage**
+
+```bushscad
+obj block = cube([20, 10, 4]);
+heal block tolerance: 0.01;
+```
+
+#### `defeature`
+
+**Purpose.** Removes selected small cylindrical faces through OCCT defeaturing.
+
+**Syntax**
+
+```bushscad
+defeature object holes smaller_than: distance;
+defeature object pockets smaller_than: distance;
+```
+
+**Arguments**
+
+- `object`: Target shape; may be omitted inside a ref wrapper.
+- `holes / pockets`: Parsed feature-category request. The current bridge uses the same cylindrical-face selection for both.
+- `smaller_than`: Maximum cylindrical-face radius, inclusive, in the current implementation.
+
+**Behavior and limits**
+
+- The current bridge does not distinguish holes from pockets or classify arbitrary pocket geometry. It selects cylindrical faces with radius > 0 and <= threshold.
+- When no faces match, the shape remains unchanged.
+
+**Usage**
+
+```bushscad
+obj block = cube([20, 10, 4]);
+defeature block holes smaller_than: 1;
+```
+
+#### `smaller_than`
+
+**Purpose.** Sets the face-size threshold for a defeature statement.
+
+**Syntax**
+
+```bushscad
+defeature object holes smaller_than: threshold;
+```
+
+**Arguments**
+
+- `threshold`: Current selection compares cylindrical radius, not diameter, using radius <= threshold.
+
+**Usage**
+
+```bushscad
+obj block = cube([20, 10, 4]);
+defeature block holes smaller_than: 1;
 ```
 
 ## Language Basics
@@ -3570,13 +4700,15 @@ part plate {
 Use an environment value to include optional geometry:
 
 ```bushscad
-env show_label fallback false;
-sketch plate = rect(60, 40);
-obj body = extrude(plate, 8);
+part sample {
+  env show_label fallback false;
+  sketch plate = rect(60, 40);
+  obj body = extrude(plate, 8);
 
-if show_label {
-    sketch label = word('REV', size: 5);
-    obj mark = cut(label, 0.5, @body.top.center);
+  if show_label {
+      sketch label = word('REV', size: 5);
+      obj mark = cut(label, 0.5, @body.top.center);
+  }
 }
 ```
 
@@ -3746,9 +4878,12 @@ for (i, d) in enumerate(bolt_sizes) {
 A `where` clause skips loop iterations that do not match its condition:
 
 ```bushscad
-for (i, j) in grid(cols: 4, rows: 3, spacing: 15) where i != 2 {
-    sketch hole = circle(2);
-    obj hole = cut(hole, through base, @base.top.front_left(x: i, y: j));
+part sample {
+  obj base = cube([80, 50, 6]);
+  for (i, j) in grid(cols: 4, rows: 3, spacing: 15) where i != 2 {
+      sketch hole = circle(2);
+      obj hole = cut(hole, through base, @base.top.front_left(x: i, y: j));
+  }
 }
 ```
 
@@ -3757,14 +4892,16 @@ for (i, j) in grid(cols: 4, rows: 3, spacing: 15) where i != 2 {
 An `if` block includes geometry only when its condition is true. Use `else` for the other branch:
 
 ```bushscad
-var thick_mode = false;
-sketch profile = rect(40, 20);
-obj body = extrude(profile, thick_mode ? 10 : 6);
+part sample {
+  var thick_mode = false;
+  sketch profile = rect(40, 20);
+  obj body = extrude(profile, thick_mode ? 10 : 6);
 
-if thick_mode {
-    fillet(@body.top.edges, 1);
-} else {
-    chamfer(@body.top.edges, 1);
+  if thick_mode {
+      fillet(@body.top.edges, 1);
+  } else {
+      chamfer(@body.top.edges, 1);
+  }
 }
 ```
 
@@ -4171,9 +5308,16 @@ Dimensional constraints and reference dimensions may expose a sketch-local
 numeric name with a trailing `as` clause:
 
 ```bushscad
-constraint(bottom, length, width / 2, at: (20, -8)) as d0
-dimension top.length at (20, 12) as measured_top
-constraint(left, length, measured_top + 5mm, at: (-8, 20)) as d1
+var width = 80;
+sketch plate = path(
+  bottom = line((0, 0), (40, 0)),
+  right = line((40, 30)),
+  top = line((0, 30)),
+  left = close(),
+  constraint(bottom, length, width / 2, at: (20, -8)) as d0,
+  dimension top.length at (20, 12) as measured_top,
+  constraint(left, length, measured_top + 5mm, at: (-8, 20)) as d1
+);
 ```
 
 Names are scoped to their sketch, are independent of declaration order, and
@@ -4218,6 +5362,7 @@ that slot and preserves the dimension in source:
 
 ```bushscad
 var plate_width = 77.808;
+var pin_radius = 3;
 
 sketch plate = rect(_, 44.384) at (42.796, 22.192);
 @plate.bottom = plate_width;
@@ -4253,6 +5398,8 @@ optional scalar `at amount` places the label that distance from the measurement
 midpoint along the automatically chosen outward direction:
 
 ```bushscad
+var plate_width = 60;
+sketch plate = rect(_, 30);
 @plate.bottom = plate_width at 55 as overall_width;
 ```
 
@@ -4450,6 +5597,11 @@ sketch profile = path(
 `length`, `distance`, `angle`, `radius`, `diameter`
 
 Underconstrained sketches produce warnings. Overconstrained sketches fail with precise diagnostics pointing to the conflicting constraint pair. The sketch view shows constrained elements (black), underconstrained elements (blue), and conflicting elements (red).
+
+The reserved token `about` does not introduce a supported constraint clause.
+Use the supported symmetric constraint call form instead. Similarly, `using`
+is a reserved legacy placement token; pass a source anchor as the third argument
+of `place(component, @target, @source_anchor)`.
 
 ## Solid Primitives
 
@@ -4845,7 +5997,7 @@ obj boss = extrude(boss_sk, 8, @base.top.center);
 fuse(base, boss);
 ```
 
-`fuse` accepts positional object names only. In explicit parts, additive solids are already fused for final part topology, but `fuse(...)` is still useful when the model needs a deliberate boolean union point or when default-scope bodies should become one solid.
+`fuse` accepts positional object names only. In explicit parts, additive solids are already fused for final part topology, but `fuse(...)` is still useful when the model needs a deliberate boolean union point inside that component.
 
 ### Surface Operations
 
@@ -4854,7 +6006,8 @@ boundary. `offset_surface(surface, distance)` moves an open surface along its
 normal. `thicken(surface, thickness)` extrudes a surface into a solid.
 
 ```bushscad
-surface cap = fill(rect(30, 20));
+sketch outline = rect(30, 20);
+surface cap = fill(outline);
 surface raised = offset_surface(cap, 1);
 obj lid = thicken(raised, 2);
 ```
@@ -4871,9 +6024,9 @@ Geometric details - fillets, chamfers, shells, draft angles - refine existing ge
 | Detail    | Behaviour                                                                                      |
 | --------- | ---------------------------------------------------------------------------------------------- |
 | `shell`   | Executes immediately in declaration order. Operations after a shell see the hollowed geometry. |
-| `draft`   | Applies at the end of its modifier run, before the run's fillet and chamfer calls.              |
+| `draft`   | Applies at the end of its modifier run, before the run's fillet and chamfer calls.             |
 | `fillet`  | Executes in source order; later geometry and blend calls see its result.                       |
-| `chamfer` | Executes in source order; later geometry and blend calls see its result.                      |
+| `chamfer` | Executes in source order; later geometry and blend calls see its result.                       |
 
 `fillet` and `chamfer` run where they are called, in their authored order. A following cut or other geometry operation sees the modified body, and each later blend resolves against the current topology. One call that selects multiple edges is applied as a single batch. Draft remains deferred until its modifier run is flushed and applies before the run's fillet and chamfer calls. Keep radii and offsets within the local geometry; an open-shell rim fillet should be smaller than the shell wall thickness.
 
@@ -5390,6 +6543,21 @@ fn drill(target, d) {
 place(drill(top_face, 3), @top_face.center);
 ```
 
+#### Additional semantic selectors
+
+Face labels depend on the generating operation and surviving topology. A label
+is local to its geometry; rotating a model does not rename faces by world axes.
+
+| Selector                                               | Meaning                                                                     |
+| ------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `largest_planar`, `smallest_planar`                    | Select the largest or smallest planar face when adapting imported geometry. |
+| `top_left`, `top_right`, `bottom_left`, `bottom_right` | Named corner aliases on compatible face frames.                             |
+| `left_edge`, `right_edge`, `top_edge`, `bottom_edge`   | Named boundary edges of a compatible parent face.                           |
+
+Use the parent face explicitly, for example `@body.front.top_left` or
+`@body.front.left_edge`. Availability depends on that face's semantic labels;
+these names are not arbitrary mesh indices.
+
 ### Planes
 
 Planes define sketch surfaces independent of extruded geometry. A named plane can be passed anywhere a face reference appears. A plane sets placement; it does not add a solid.
@@ -5900,14 +7068,17 @@ The positional order is `assert(condition, severity?, message?)`. Use
 | `volume(obj)`         | Volume of a solid in mmÂ³                        |
 | `wall_thickness(obj)` | Approximate minimum positive face separation     |
 
-`face_area` resolves the root built shape and can therefore measure the whole
+`volume` can be answered during source evaluation as width ? height ? depth
+from available metrics; this can differ from true volume after cuts or for
+non-box shapes. `face_area` can use available face metrics during source
+evaluation. When deferred, `face_area` resolves the root built shape and can therefore measure the whole
 shape surface instead of only a qualified face. `wall_thickness` is an
 approximation. Draft-angle and fillet-radius names are reserved but do not
 provide geometry measurements; validate their authored parameters directly.
 
 Failed assertions appear in the error panel with precise source spans. The last good mesh remains visible when validation fails; validation overlays show separately from compile errors.
 
-Warning-level assertions (`warning: 'message'`) appear in the error panel prefixed with `[warning]`. The build succeeds and the mesh remains visible. Error-level assertions (the default) cause the build to report failure; the last good mesh stays visible until the assertion passes.
+Deferred warning-level assertions (`warning: 'message'`) appear in the error panel prefixed with `[warning]`. The build succeeds and the mesh remains visible. A false assertion resolved during source evaluation currently fails compilation even with `warning:`; this applies to constant conditions and queries answered from available metrics. Error-level assertions (the default) cause the build to report failure; the last good mesh stays visible until the assertion passes.
 
 ### Manufacturing Fits and Tolerances
 
@@ -6143,7 +7314,7 @@ dimension base.top.front_left to base.top.back_right;  // diagonal
 | `dxf`  | Laser cutting, CNC     |
 | `svg`  | Preview, documentation |
 
-Drawing outputs can also be driven from `bushscad.json` defaults via the `export` key.
+Use model-level drawing export declarations to select DXF or SVG output paths. The CLI `--out` option controls 3D exports independently. See the [CLI guide](/cli/exporting-models#drawing-exports).
 
 ## VS Code Parallel and Cached Compilation
 
@@ -6213,14 +7384,16 @@ Use environment values to change the hole size or row count without editing
 the model.
 
 ```bushscad
-env hole_diameter fallback 3;
-env hole_rows fallback 2;
+part sample {
+  env hole_diameter fallback 3;
+  env hole_rows fallback 2;
 
-sketch profile = rect(80, 50);
-obj panel = extrude(profile, 6);
-for (i, j) in grid(cols: 3, rows: hole_rows, spacing: 16) {
-    obj hole = cut(circle(hole_diameter), through panel,
-        @panel.top.front_left(x: 10 + i, y: 8 + j));
+  sketch profile = rect(80, 50);
+  obj panel = extrude(profile, 6);
+  for (i, j) in grid(cols: 3, rows: hole_rows, spacing: 16) {
+      obj hole = cut(circle(hole_diameter), through panel,
+          @panel.top.front_left(x: 10 + i, y: 8 + j));
+  }
 }
 ```
 

@@ -16,6 +16,7 @@ const referenceSource = resolve(
 );
 const exampleFiles = [
   'constrained-path-plate.bscd',
+  'docs/cli-plate.bscd',
   'docs/css-font-family.bscd',
   'docs/extruded-plate.bscd',
   'docs/function-bosses.bscd',
@@ -34,6 +35,10 @@ async function buildContent(): Promise<void> {
     '\n',
   );
   await writeFile(resolve(outputRoot, 'reference.md'), reference, 'utf8');
+  await copyFile(
+    resolve(languageRoot, 'packages/cli/README.md'),
+    resolve(outputRoot, 'cli.md'),
+  );
   for (const example of exampleFiles) {
     const source = resolve(languageRoot, 'examples', example);
     const destination = resolve(outputRoot, 'examples', example);

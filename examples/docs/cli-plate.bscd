@@ -1,0 +1,4 @@
+base_unit = mm;
+env thickness fallback 3;
+sketch profile = rect(40, 24);
+obj plate = extrude(profile, thickness);

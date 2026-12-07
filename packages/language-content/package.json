@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./reference.md": "./dist/reference.md",
+    "./cli.md": "./dist/cli.md",
     "./examples/*": "./dist/examples/*",
     "./public/*": "./dist/public/*"
   },

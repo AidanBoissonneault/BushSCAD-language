@@ -24,6 +24,7 @@ const referencePath = join(
 const contentDirectory = join(repositoryRoot, 'packages/language-content/dist');
 const publicDirectory = join(contentDirectory, 'public');
 const packageReferencePath = join(contentDirectory, 'reference.md');
+const cliPath = join(contentDirectory, 'cli.md');
 const markdownPath = join(publicDirectory, 'language-reference.md');
 const pdfPath = join(publicDirectory, 'language-reference.pdf');
 const robotsPath = join(publicDirectory, 'robots.txt');
@@ -66,6 +67,7 @@ function createPublication(source: string): Publication {
       'Use the plain Markdown reference when generating or checking BushSCAD source.',
       '',
       '- [Browsable language reference](/docs)',
+      '- [CLI usage and options](/cli)',
       '- [Plain Markdown language reference](/language-reference.md)',
       '- [PDF language reference](/language-reference.pdf)',
       '',
@@ -75,9 +77,30 @@ function createPublication(source: string): Publication {
 
 /** Produces a self-contained print document with readable code and tables. */
 function renderReferenceHtml(publication: Publication): string {
-  const renderedBody = new MarkdownIt({ html: false, linkify: true }).render(
-    publication.source,
-  );
+  const renderer = new MarkdownIt({ html: false, linkify: true });
+  const headingCounts = new Map<string, number>();
+  renderer.renderer.rules.heading_open = (
+    tokens,
+    index,
+    options,
+    _environment,
+    html,
+  ) => {
+    // MarkdownIt always places the inline title immediately after heading_open.
+    const title = tokens[index + 1].content;
+    const baseId = title
+      .replace(/[`*_]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    const count = headingCounts.get(baseId) ?? 0;
+    headingCounts.set(baseId, count + 1);
+    tokens[index].attrSet('id', count ? `${baseId}-${count}` : baseId);
+    return html.renderToken(tokens, index, options);
+  };
+  const renderedBody = renderer
+    .render(publication.source)
+    .replace(/href="\/(?!\/)/g, 'href="https://bushscad.byaidan.com/');
   const body = keepFunctionEntriesTogether(renderedBody);
   return `<!doctype html>
 <html lang="en">
@@ -112,15 +135,15 @@ function renderReferenceHtml(publication: Publication): string {
 
 /** Keeps each indexed function heading with its syntax, arguments, and example in print output. */
 function keepFunctionEntriesTogether(html: string): string {
-  const start = html.indexOf('<h2>Function Reference</h2>');
-  const end = html.indexOf('<h2>Language Basics</h2>', start);
+  const start = html.indexOf('<h2 id="keyword-reference">');
+  const end = html.indexOf('<h2 id="language-basics">', start);
   if (start < 0 || end < 0) return html;
 
   const functionReference = html
     .slice(start, end)
     .replace(
-      /<h4>([\s\S]*?)<\/h4>([\s\S]*?)(?=<h4>|<h3>|$)/g,
-      '<div class="function-entry"><h4>$1</h4>$2</div>',
+      /(<h4\b[^>]*>[\s\S]*?<\/h4>)([\s\S]*?)(?=<h4\b|<h3\b|$)/g,
+      '<div class="function-entry">$1$2</div>',
     );
   return html.slice(0, start) + functionReference + html.slice(end);
 }
@@ -129,6 +152,7 @@ function keepFunctionEntriesTogether(html: string): string {
 async function publish(publication: Publication): Promise<void> {
   await mkdir(publicDirectory, { recursive: true });
   await Promise.all([
+    writeFile(cliPath, cliSource, 'utf8'),
     writeFile(markdownPath, publication.source, 'utf8'),
     writeFile(packageReferencePath, publication.source, 'utf8'),
     writeFile(robotsPath, publication.robots, 'utf8'),
@@ -178,7 +202,10 @@ async function publish(publication: Publication): Promise<void> {
 // Normalize Git checkout line endings so the publication checksum is portable.
 const source = (await readFile(referencePath, 'utf8')).replace(/\r\n?/g, '\n');
 const publication = createPublication(source);
-if (process.argv.includes('--check'))
+const cliSource = (
+  await readFile(join(repositoryRoot, 'packages/cli/README.md'), 'utf8')
+).replace(/\r\n?/g, '\n');
+if (process.argv.includes('--check')) {
   await checkPublication(publication, {
     markdownPath,
     packageReferencePath,
@@ -187,7 +214,10 @@ if (process.argv.includes('--check'))
     manifestPath,
     pdfPath,
   });
-else await publish(publication);
+  if ((await readFile(cliPath, 'utf8')).replace(/\r\n?/g, '\n') !== cliSource) {
+    throw new Error('Packaged CLI guide is stale. Run npm run docs:publish.');
+  }
+} else await publish(publication);
 
 console.log(
   process.argv.includes('--check')

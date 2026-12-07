@@ -35,7 +35,7 @@ const queryHelp: Record<
     condition: 'bounding_box(body) >= 1000',
   },
   volume: {
-    summary: 'Queries the volume of a built solid for post-build validation.',
+    summary: 'Queries solid volume, using dimension metrics when available.',
     signature: 'volume(body)',
     behavior:
       'The OCCT query reports volume in mm³. Use a closed solid; this is a geometry property rather than a render-mesh bounding-box estimate.',
@@ -83,7 +83,7 @@ export const validationHelp: Record<string, LanguageHelpEntry> = {
         signatures: [query.signature],
         behavior: [
           query.behavior,
-          'Geometry queries are intended for post-build assertions, not arbitrary pre-build variable expressions.',
+          'Use geometry queries in assertions. Some queries use available metrics during source evaluation; distance, clearance, and wall_thickness defer to built geometry.',
         ],
         examples: [
           `obj body = cube([20, 10, 8]);\n// first and second below denote existing built shape names when required.\nassert(${query.condition});`,
@@ -104,12 +104,12 @@ export const validationHelp: Record<string, LanguageHelpEntry> = {
       {
         name: 'condition',
         description:
-          'Boolean/comparison expression; supported geometry queries are evaluated after the build.',
+          'Boolean/comparison expression; known values evaluate during source compilation, and supported unresolved geometry queries defer until after the build.',
       },
       {
         name: 'severity',
         description:
-          'Defaults to error; warning reports a problem while allowing the build to succeed.',
+          'Defaults to error. Deferred geometry warnings permit a successful build; false assertions resolved during source evaluation currently fail compilation even with warning severity.',
       },
       {
         name: 'message',
@@ -126,10 +126,10 @@ export const validationHelp: Record<string, LanguageHelpEntry> = {
   },
   warning: {
     summary:
-      'Changes an assertion failure into a diagnostic that permits the build to succeed.',
+      'Marks an assertion as a warning; only deferred geometry warnings permit the build to succeed.',
     signatures: ["assert(condition, warning: 'message');"],
     behavior: [
-      'The warning message explains the design concern and is attributed to the assertion source. Without a warning severity, a failed assertion is an error.',
+      'The warning message explains the design concern and is attributed to the assertion source. False assertions resolved during source evaluation currently become compilation errors even with warning severity. Without a warning severity, a failed assertion is an error.',
     ],
     examples: [
       "var gap = 0.2;\nassert(gap >= 0.3, warning: 'Increase the assembly gap');",
