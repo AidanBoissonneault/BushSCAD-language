@@ -1,1 +1,1 @@
-cube(10);
+fillet(@cube(10), 3);
