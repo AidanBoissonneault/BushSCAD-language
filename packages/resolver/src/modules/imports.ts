@@ -52,7 +52,7 @@ function childImportState(state: State, importPath: string): State {
     globalAnchors: new Set(state.globalAnchors),
     selectorAliases: new Map(state.selectorAliases),
     profileSketchSegments: new Map(state.profileSketchSegments),
-    objectProfileSegments: new Map(state.objectProfileSegments),
+    objectProfiles: new Map(state.objectProfiles),
     inComponent: false,
     inWithinLoop: false,
     resolveInlineObjectOperation: state.resolveInlineObjectOperation,

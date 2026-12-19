@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file edge-intersection-validation.ts
- * @purpose Provides edge intersection validation behavior for the references in resolver package.
- * @last-edited October 6, 2026
- */
-
 import type { ASTSourceSpan, FaceRef } from '@bushscad/ir';
 import { addError } from '../core/errors.js';
 import type { Scope } from '../core/scope.js';
@@ -52,24 +45,20 @@ export function validateEdgeIntersection(
   }
 }
 
-/**
- * Handles scoped owner in the references flow.
- */
+/** Only @object.(a,b) scopes both operands to the same profile. */
 function scopedOwner(ref: FaceRef, position: number): string | null {
   if (position !== 1) return null;
   const root = ref.chain[0];
   return root?.kind === 'name' ? root.value : null;
 }
 
-/**
- * Validates scoped edges and reports any violations.
- */
+/** Point at each misspelled edge independently so the other name remains usable. */
 function validateScopedEdges(
   segment: Extract<FaceRef['chain'][number], { kind: 'edgeIntersection' }>,
   owner: string,
   state: State,
 ): void {
-  const known = state.objectProfileSegments.get(owner);
+  const known = state.objectProfiles.get(owner)?.segments;
   for (const [index, edge] of segment.edges.entries()) {
     if (known?.has(edge)) continue;
     addError(
@@ -80,9 +69,7 @@ function validateScopedEdges(
   }
 }
 
-/**
- * Validates aliased edges and reports any violations.
- */
+/** A bare intersection needs two in-scope aliases that can supply edges. */
 function validateAliasedEdges(
   segment: Extract<FaceRef['chain'][number], { kind: 'edgeIntersection' }>,
   scope: Scope,

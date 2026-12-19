@@ -1,65 +1,47 @@
-/**
- * @author Aidan Boissonneault
- * @file sketch-component-selection.ts
- * @purpose Provides sketch component selection behavior for the references in resolver package.
- * @last-edited October 6, 2026
- */
-
 import type { FaceRef } from '@bushscad/ir';
-import type { State } from '../core/types.js';
+import type { ObjectProfile, State } from '../core/types.js';
 
-/**
- * Resolved sketch component member, including owner, component path, member, and member path.
- */
-export type ResolvedSketchComponentMember = {
-  owner: string;
-  componentPath: readonly string[];
-  member: string;
-  memberPath: string;
-};
-
-/** Matches a reference suffix against component members registered by `as`. */
-export function resolvedSketchComponentMember(
-  ref: FaceRef,
-  state: State,
-): ResolvedSketchComponentMember | null {
-  const names = referenceNames(ref);
-  if (!names || names.length < 3) return null;
-  const owner = names[0]!;
-  const memberPath = names.slice(1).join('.');
-  if (!state.objectProfileSegments.get(owner)?.has(memberPath)) return null;
-  return {
-    owner,
-    componentPath: names.slice(1, -1),
-    member: names.at(-1)!,
-    memberPath,
-  };
-}
-
-/** Detects a known component followed by an invalid member path. */
-export function unresolvedSketchComponentPath(
-  ref: FaceRef,
-  state: State,
-): { owner: string; component: string; member: string } | null {
-  const names = referenceNames(ref);
-  if (!names || names.length < 3) return null;
-  const owner = names[0]!;
-  const component = names[1]!;
-  const members = state.objectProfileSegments.get(owner);
-  if (![...(members ?? [])].some((name) => name.startsWith(`${component}.`))) {
-    return null;
+/** A simple face on a complex sketch should not scan every segment for each
+ * reference. Index prefixes only when a selector can address a component. */
+function componentNames(profile: ObjectProfile): ReadonlySet<string> {
+  if (profile.components) return profile.components;
+  const components = new Set<string>();
+  for (const name of profile.segments) {
+    for (
+      let dot = name.indexOf('.');
+      dot >= 0;
+      dot = name.indexOf('.', dot + 1)
+    )
+      components.add(name.slice(0, dot));
   }
-  return { owner, component, member: names.slice(2).join('.') };
+  profile.components = components;
+  return components;
 }
 
-/**
- * Resolves the reference against its owning declaration.
- */
-function referenceNames(ref: FaceRef): string[] | null {
-  const names: string[] = [];
-  for (const segment of ref.chain) {
+/** Only all-name paths below an authored component belong to this lookup.
+ * Leave ordinary face syntax to the selector rules, even on the same object. */
+export function sketchComponentSelection(
+  ref: FaceRef,
+  state: State,
+): 'member' | { owner: string; component: string; member: string } | null {
+  const chain = ref.chain;
+  if (chain.length < 3) return null;
+  const root = chain[0];
+  const component = chain[1];
+  if (root.kind !== 'name' || component.kind !== 'name') return null;
+  const profile = state.objectProfiles.get(root.value);
+  if (!profile || !componentNames(profile).has(component.value)) return null;
+
+  let path = component.value;
+  for (let i = 2; i < chain.length; i++) {
+    const segment = chain[i];
     if (segment.kind !== 'name') return null;
-    names.push(segment.value);
+    path += '.' + segment.value;
   }
-  return names;
+  if (profile.segments.has(path)) return 'member';
+  return {
+    owner: root.value,
+    component: component.value,
+    member: path.slice(component.value.length + 1),
+  };
 }

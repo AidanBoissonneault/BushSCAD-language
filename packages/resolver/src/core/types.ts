@@ -1,4 +1,9 @@
-import type { CompileError, ObjectOperation, Program, ResolvedSelectorKind } from '@bushscad/ir';
+import type {
+  CompileError,
+  ObjectOperation,
+  Program,
+  ResolvedSelectorKind,
+} from '@bushscad/ir';
 import type { Scope } from './scope.js';
 
 export type ResolveResult = {
@@ -31,6 +36,13 @@ export type SymKind =
   | 'joint'
   | 'surface';
 
+/** Component prefixes belong to the exact set of segments visible at binding time.
+ * An imported or inline object can replace this binding without sharing stale names. */
+export interface ObjectProfile {
+  segments: ReadonlySet<string>;
+  components?: ReadonlySet<string>;
+}
+
 /** Nested resolutions need a shared import stack to detect cycles across files. */
 export interface State {
   errors: CompileError[];
@@ -41,7 +53,7 @@ export interface State {
   globalAnchors: Set<string>;
   selectorAliases: Map<string, ResolvedSelectorKind>;
   profileSketchSegments: Map<string, Set<string>>;
-  objectProfileSegments: Map<string, Set<string>>;
+  objectProfiles: Map<string, ObjectProfile>;
   inComponent: boolean;
   inWithinLoop: boolean;
   resolveInlineObjectOperation: (

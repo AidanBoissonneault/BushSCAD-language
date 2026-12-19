@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file profile-segments.ts
- * @purpose Provides object profile segments behavior for the declarations in resolver package.
- * @last-edited October 6, 2026
- */
-
 import type { SketchInput } from '@bushscad/ir';
 import type { State } from '../../../core/types.js';
 
@@ -31,5 +24,5 @@ export function registerObjectProfileSegments(
     if (!sketchSegments) continue;
     for (const name of sketchSegments) names.add(name);
   }
-  if (names.size > 0) state.objectProfileSegments.set(objName, names);
+  if (names.size > 0) state.objectProfiles.set(objName, { segments: names });
 }

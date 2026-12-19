@@ -7,10 +7,7 @@ import type { ResolveExprFn } from './types.js';
 import type { SelectorConsumer } from './selector-compatibility.js';
 import { validateSelectorConsumer } from './selector-consumer-validation.js';
 import { validateEdgeIntersection } from './edge-intersection-validation.js';
-import {
-  resolvedSketchComponentMember,
-  unresolvedSketchComponentPath,
-} from './sketch-component-selection.js';
+import { sketchComponentSelection } from './sketch-component-selection.js';
 
 export const FACE_WORDS = new Set([
   'top',
@@ -75,8 +72,7 @@ export function resolveFaceRef(
     }
     if (ref.surfaceAngle) resolveExpr(ref.surfaceAngle, scope, state);
   } finally {
-    if (inlineProfileName)
-      state.objectProfileSegments.delete(inlineProfileName);
+    if (inlineProfileName) state.objectProfiles.delete(inlineProfileName);
   }
 }
 
@@ -119,8 +115,7 @@ export function resolveRepeatableFaceRef(
     }
   } finally {
     if (profiles) {
-      for (const name of profiles.values())
-        state.objectProfileSegments.delete(name);
+      for (const name of profiles.values()) state.objectProfiles.delete(name);
     }
   }
 }
@@ -212,7 +207,7 @@ function validateNamedFaceSegment(
   const namedFace = refHasWildcard(ref) ? null : namedFaceFromRef(ref);
   if (!namedFace || !rootKnown || FACE_WORDS.has(rootName)) return;
 
-  const segments = state.objectProfileSegments.get(rootName);
+  const segments = state.objectProfiles.get(rootName)?.segments;
   if (segments?.has(namedFace)) return;
   const owner = ref.inlineOperation
     ? 'inline object operation'
@@ -230,12 +225,12 @@ function validateSketchComponentSegment(
   span: ASTSourceSpan,
 ): boolean {
   if (refUsesSelectorVariable(ref, scope)) return true;
-  if (resolvedSketchComponentMember(ref, state)) return true;
-  const unresolved = unresolvedSketchComponentPath(ref, state);
-  if (!unresolved) return false;
+  const selection = sketchComponentSelection(ref, state);
+  if (!selection) return false;
+  if (selection === 'member') return true;
   addError(
     state,
-    `Unknown member '${unresolved.member}' on sketch component '${unresolved.component}' of object '${unresolved.owner}'`,
+    `Unknown member '${selection.member}' on sketch component '${selection.component}' of object '${selection.owner}'`,
     ref.chain.at(-1)?.span ?? span,
   );
   return true;

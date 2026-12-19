@@ -1,15 +1,4 @@
-/**
- * @author Aidan Boissonneault
- * @file objects.ts
- * @purpose Provides objects behavior for the declarations in resolver package.
- * @last-edited October 6, 2026
- */
-
-import type {
-  AnonymousObjDecl,
-  ObjDecl,
-  ObjectOperation,
-} from '@bushscad/ir';
+import type { AnonymousObjDecl, ObjDecl, ObjectOperation } from '@bushscad/ir';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
 import { resolveExpr } from '../references/expressions.js';
@@ -17,9 +6,7 @@ import { resolveFromRef } from '../references/refs.js';
 import { resolveObjOperation } from './object-operation-resolvers.js';
 import { recordSelectorAlias } from '../references/selector-aliases.js';
 
-/**
- * Resolves an object declaration's operation and declared anchor references.
- */
+/** The operation publishes its profile before anchors can select its edges. */
 export function resolveObj(stmt: ObjDecl, scope: Scope, state: State): void {
   resolveObjOperation(stmt, scope, state, resolveObj);
   for (const anchor of stmt.anchors) {
@@ -35,23 +22,18 @@ export function resolveAnonymousObj(
   state: State,
 ): void {
   const profileName = anonymousObjectProfileName(stmt);
-  state.resolveInlineObjectOperation(
-    stmt.operation,
-    profileName,
-    scope,
-    state,
-  );
-  state.objectProfileSegments.delete(profileName);
+  state.resolveInlineObjectOperation(stmt.operation, profileName, scope, state);
+  state.objectProfiles.delete(profileName);
 }
 
-/** Resolves an inline object operation and records its selectable profile names. */
+/** A reused temporary name must not retain faces from a previous inline profile. */
 export function resolveInlineObjectOperation(
   operation: ObjectOperation,
   profileName: string,
   scope: Scope,
   state: State,
 ): void {
-  state.objectProfileSegments.delete(profileName);
+  state.objectProfiles.delete(profileName);
   resolveObjOperation(
     {
       kind: 'obj',
@@ -66,7 +48,7 @@ export function resolveInlineObjectOperation(
   );
 }
 
-/** Creates a private profile-map key for a bare object operation. */
+/** A source location with a NUL prefix cannot collide with an authored name. */
 function anonymousObjectProfileName(stmt: AnonymousObjDecl): string {
   const { file, line, col } = stmt.span;
   return `\u0000anonymous:${file}:${line}:${col}`;

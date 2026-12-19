@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file selector-classification.ts
- * @purpose Provides selector classification behavior for the references in resolver package.
- * @last-edited October 6, 2026
- */
-
 import type { FaceRef } from '@bushscad/ir';
 import {
   isReferenceCornerAlias,
@@ -14,7 +7,7 @@ import {
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
 import type { SelectorKind } from './selector-compatibility.js';
-import { resolvedSketchComponentMember } from './sketch-component-selection.js';
+import { sketchComponentSelection } from './sketch-component-selection.js';
 
 const FACE_ROOTS = new Set([
   'top',
@@ -50,7 +43,8 @@ export function classifyConcreteFaceRefSelector(
   scope: Scope,
   state?: State,
 ): SelectorKind {
-  if (state && resolvedSketchComponentMember(ref, state)) return 'named-edge';
+  if (state && sketchComponentSelection(ref, state) === 'member')
+    return 'named-edge';
   if (ref.chain.some((segment) => segment.kind === 'edgeIntersection')) {
     return 'edge-intersection';
   }

@@ -22,7 +22,7 @@ export function resolve(
     globalAnchors: new Set(),
     selectorAliases: new Map(),
     profileSketchSegments: new Map(),
-    objectProfileSegments: new Map(),
+    objectProfiles: new Map(),
     inComponent: false,
     inWithinLoop: false,
     resolveInlineObjectOperation,

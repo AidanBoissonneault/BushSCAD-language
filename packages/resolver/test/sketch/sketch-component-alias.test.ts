@@ -2,6 +2,48 @@ import { describe, expect, it } from 'vitest';
 import { resolveErrors, resolveOk } from '../core/test-support.js';
 
 describe('sketch component aliases', () => {
+  it('distinguishes a bad nested path from a similar but unknown component', () => {
+    const errors = resolveErrors(`
+sketch profile = (rect(3,2) as leaf) as groupA + rect(2,3) as item;
+obj thing = extrude(profile,1);
+fillet(@thing.groupA.leaf.top,1);
+fillet(@thing.groupA.leaf.bad,1);
+fillet(@thing.group.top,1);
+`);
+    expect(errors).toEqual([
+      "Unknown member 'leaf.bad' on sketch component 'groupA' of object 'thing'",
+      "Unknown named face 'group' on object 'thing'",
+    ]);
+  });
+
+  it('keeps a variable selector ahead of a matching component name', () => {
+    resolveOk(`
+sketch profile = rect(3,2) as caps;
+obj thing = extrude(profile,1);
+var caps = [top,bottom];
+fillet(@thing.caps.edges,1);
+`);
+  });
+
+  it('isolates component names when a child file rebinds the object', () => {
+    const errors = resolveErrors(
+      `
+sketch profile = rect(3,2) as item;
+obj thing = extrude(profile,1);
+fillet(@thing.item.left,1);
+import './child.bscd';
+fillet(@thing.item.top,1);
+`,
+      () => `
+sketch s = rect(3,3) as second;
+obj thing = extrude(s,1);
+fillet(@thing.item.top,1);
+fillet(@thing.second.top,1);
+`,
+    );
+    expect(errors).toEqual(["Unknown named face 'item' on object 'thing'"]);
+  });
+
   it('resolves rectangle defaults directly and in edge intersections', () => {
     resolveOk(`
 part aliases {
