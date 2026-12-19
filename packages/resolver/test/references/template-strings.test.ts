@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file template-strings.test.ts
- * @purpose Tests template strings behavior in the references in resolver package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { resolveErrors, resolveOk } from '../core/test-support.js';
 

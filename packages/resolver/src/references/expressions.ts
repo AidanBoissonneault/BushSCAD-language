@@ -1,168 +1,129 @@
-/**
- * @author Aidan Boissonneault
- * @file expressions.ts
- * @purpose Provides expressions behavior for the references in resolver package.
- * @last-edited October 6, 2026
- */
-
-import type { Expr } from '@bushscad/ir';
+import type { BinaryExpr, Expr, FnCallExpr } from '@bushscad/ir';
+import { addError } from '../core/errors.js';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
-import { addError } from '../core/errors.js';
 import {
   resolveFaceRef,
   resolvePosRef,
   resolveRepeatableFaceRef,
 } from './refs.js';
 
-/**
- * Resolves every reference embedded in an expression tree.
- */
+/** Resolve both conditional branches and every operand in source order. Only
+ * evaluation may prune a branch based on the value of its condition. */
 export function resolveExpr(expr: Expr, scope: Scope, state: State): void {
-  EXPR_RESOLVERS[expr.kind]?.(expr, scope, state);
-}
-
-/**
- * Defines the `ExprResolver` callback contract used by the references layer.
- */
-type ExprResolver = (expr: Expr, scope: Scope, state: State) => void;
-
-const EXPR_RESOLVERS: Partial<Record<Expr['kind'], ExprResolver>> = {
-  list: resolveListExpr,
-  template: resolveTemplateExpr,
-  tuple: resolveTupleExpr,
-  identifier: resolveIdentifierExpr,
-  binary: resolveBinaryExpr,
-  unary: resolveUnaryExpr,
-  ternary: resolveTernaryExpr,
-  this: resolveThisExpr,
-  faceRef: (expr, scope, state) =>
-    resolveFaceRef(
-      expr as Extract<Expr, { kind: 'faceRef' }>,
-      scope,
-      state,
-      expr.span,
-      resolveExpr,
-    ),
-  faceRefList: (expr, scope, state) =>
-    resolveRepeatableFaceRef(
-      expr as Extract<Expr, { kind: 'faceRefList' }>,
-      scope,
-      state,
-      expr.span,
-      resolveExpr,
-    ),
-  pos: (expr, scope, state) =>
-    resolvePosRef(
-      expr as Extract<Expr, { kind: 'pos' }>,
-      scope,
-      state,
-      resolveExpr,
-    ),
-  unit: (expr, scope, state) =>
-    resolveExpr((expr as Extract<Expr, { kind: 'unit' }>).value, scope, state),
-  call: resolveCallExpr,
-  auto: resolveAutoExpr,
-};
-
-/**
- * Resolves template expr against the current scope and reports unresolved references.
- */
-function resolveTemplateExpr(expr: Expr, scope: Scope, state: State): void {
-  const template = expr as Extract<Expr, { kind: 'template' }>;
-  for (const part of template.parts) {
-    if (part.kind === 'expression') resolveExpr(part.expression, scope, state);
+  switch (expr.kind) {
+    case 'identifier':
+      if (
+        scope.lookup(expr.name) === null &&
+        !state.globalAnchors.has(expr.name)
+      )
+        addError(state, `Undefined variable '${expr.name}'`, expr.span);
+      return;
+    case 'binary':
+      return resolveBinary(expr, scope, state);
+    case 'unary':
+      return resolveExpr(expr.operand, scope, state);
+    case 'unit':
+      return resolveExpr(expr.value, scope, state);
+    case 'ternary':
+      resolveExpr(expr.condition, scope, state);
+      resolveExpr(expr.then, scope, state);
+      return resolveExpr(expr.else, scope, state);
+    case 'number':
+    case 'bool':
+    case 'string':
+      return;
+    default:
+      return resolveCompound(expr, scope, state);
   }
 }
 
-/**
- * Resolves list expr against the current scope and reports unresolved references.
- */
-function resolveListExpr(expr: Expr, scope: Scope, state: State): void {
-  for (const item of (expr as Extract<Expr, { kind: 'list' }>).items) {
-    resolveExpr(item, scope, state);
+/** Long arithmetic chains can exceed the JS call stack. Visit the left side
+ * first, keeping only pending right operands. Simple pairs need no array. */
+function resolveBinary(expr: BinaryExpr, scope: Scope, state: State): void {
+  if (expr.left.kind !== 'binary' && expr.right.kind !== 'binary') {
+    resolveExpr(expr.left, scope, state);
+    return resolveExpr(expr.right, scope, state);
+  }
+  const pending: Expr[] = [];
+  let term: Expr | undefined = expr;
+  while (term) {
+    while (term.kind === 'binary') {
+      pending.push(term.right);
+      term = term.left;
+    }
+    resolveExpr(term, scope, state);
+    term = pending.pop();
   }
 }
 
-/**
- * Resolves tuple expr against the current scope and reports unresolved references.
- */
-function resolveTupleExpr(expr: Expr, scope: Scope, state: State): void {
-  const tuple = expr as Extract<Expr, { kind: 'tuple' }>;
-  resolveExpr(tuple.x, scope, state);
-  resolveExpr(tuple.y, scope, state);
-}
-
-/**
- * Resolves identifier expr against the current scope and reports unresolved references.
- */
-function resolveIdentifierExpr(expr: Expr, scope: Scope, state: State): void {
-  const identifier = expr as Extract<Expr, { kind: 'identifier' }>;
-  if (
-    scope.lookup(identifier.name) === null &&
-    !state.globalAnchors.has(identifier.name)
-  ) {
-    addError(state, `Undefined variable '${identifier.name}'`, identifier.span);
+/** Call arguments and container elements are ordinary expressions, even if
+ * the outer expression was used as a selector-valued binding. */
+function resolveCompound(expr: Expr, scope: Scope, state: State): void {
+  switch (expr.kind) {
+    case 'list':
+      for (const item of expr.items) resolveExpr(item, scope, state);
+      return;
+    case 'template':
+      for (const part of expr.parts) {
+        if (part.kind === 'expression')
+          resolveExpr(part.expression, scope, state);
+      }
+      return;
+    case 'tuple':
+      resolveExpr(expr.x, scope, state);
+      return resolveExpr(expr.y, scope, state);
+    case 'call':
+      return resolveArguments(expr, scope, state);
+    default:
+      return resolveSpatialExpression(expr, scope, state);
   }
 }
 
-/**
- * Resolves binary expr against the current scope and reports unresolved references.
- */
-function resolveBinaryExpr(expr: Expr, scope: Scope, state: State): void {
-  const binary = expr as Extract<Expr, { kind: 'binary' }>;
-  resolveExpr(binary.left, scope, state);
-  resolveExpr(binary.right, scope, state);
-}
-
-/**
- * Resolves unary expr against the current scope and reports unresolved references.
- */
-function resolveUnaryExpr(expr: Expr, scope: Scope, state: State): void {
-  resolveExpr((expr as Extract<Expr, { kind: 'unary' }>).operand, scope, state);
-}
-
-/**
- * Resolves ternary expr against the current scope and reports unresolved references.
- */
-function resolveTernaryExpr(expr: Expr, scope: Scope, state: State): void {
-  const ternary = expr as Extract<Expr, { kind: 'ternary' }>;
-  resolveExpr(ternary.condition, scope, state);
-  resolveExpr(ternary.then, scope, state);
-  resolveExpr(ternary.else, scope, state);
-}
-
-/**
- * Resolves this expr against the current scope and reports unresolved references.
- */
-function resolveThisExpr(expr: Expr, _scope: Scope, state: State): void {
-  if (!state.inComponent) {
-    addError(
-      state,
-      `'this.' used outside of component or part body`,
-      expr.span,
-    );
+/** Spatial expressions depend on the enclosing part, loop and selector scope. */
+function resolveSpatialExpression(
+  expr: Expr,
+  scope: Scope,
+  state: State,
+): void {
+  switch (expr.kind) {
+    case 'faceRef':
+      return resolveFaceRef(expr, scope, state, expr.span, resolveExpr);
+    case 'faceRefList':
+      return resolveRepeatableFaceRef(
+        expr,
+        scope,
+        state,
+        expr.span,
+        resolveExpr,
+      );
+    case 'pos':
+      return resolvePosRef(expr, scope, state, resolveExpr);
+    case 'this':
+      if (!state.inComponent)
+        addError(
+          state,
+          "'this.' used outside of component or part body",
+          expr.span,
+        );
+      return;
+    case 'auto':
+      if (!state.inWithinLoop && !state.inComponent)
+        addError(
+          state,
+          "'auto' requires a 'within' loop or a parent-face context",
+          expr.span,
+        );
   }
 }
 
-/**
- * Resolves call expr against the current scope and reports unresolved references.
- */
-function resolveCallExpr(expr: Expr, scope: Scope, state: State): void {
-  const call = expr as Extract<Expr, { kind: 'call' }>;
+/** Both expression calls and placements check ordinary positional arguments
+ * before named arguments, even when an argument looks like a selector. */
+export function resolveArguments(
+  call: Pick<FnCallExpr, 'args' | 'namedArgs'>,
+  scope: Scope,
+  state: State,
+): void {
   for (const arg of call.args) resolveExpr(arg, scope, state);
   for (const { value } of call.namedArgs) resolveExpr(value, scope, state);
-}
-
-/**
- * Resolves auto expr against the current scope and reports unresolved references.
- */
-function resolveAutoExpr(expr: Expr, _scope: Scope, state: State): void {
-  if (!state.inWithinLoop && !state.inComponent) {
-    addError(
-      state,
-      `'auto' requires a 'within' loop or a parent-face context`,
-      expr.span,
-    );
-  }
 }

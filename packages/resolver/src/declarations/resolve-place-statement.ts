@@ -1,92 +1,49 @@
-/**
- * @author Aidan Boissonneault
- * @file resolve-place-statement.ts
- * @purpose Resolves place statement for the declarations in resolver package.
- * @last-edited October 6, 2026
- */
-
 import type { PlaceStatement } from '@bushscad/ir';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
 import { addError } from '../core/errors.js';
-import { resolveExpr } from '../references/expressions.js';
+import { resolveArguments, resolveExpr } from '../references/expressions.js';
 import { resolveFromRef } from '../references/refs.js';
 
-/**
- * Resolves place against the current scope and reports unresolved references.
- */
+const PLACEABLE_KINDS = new Set(['component', 'part', 'fn', 'obj', 'shape']);
+
+/** Validate the source before the placement arguments, anchors and rotation.
+ * A missing source must not hide errors in the placement itself. */
 export function resolvePlace(
   stmt: PlaceStatement,
   scope: Scope,
   state: State,
 ): void {
-  validatePlaceSource(stmt, scope, state);
-  resolvePlaceArgs(stmt, scope, state);
-  resolvePlaceRefs(stmt, scope, state);
-  if (stmt.rotate) resolvePlacementRotation(stmt.rotate, scope, state);
-}
-
-/**
- * Validates place source and reports any violations.
- */
-export function validatePlaceSource(
-  stmt: PlaceStatement,
-  scope: Scope,
-  state: State,
-): void {
   const sourceKind = scope.lookup(stmt.component);
-  if (
-    sourceKind === null ||
-    !['component', 'part', 'fn', 'obj', 'shape'].includes(sourceKind)
-  ) {
+  if (sourceKind === null || !PLACEABLE_KINDS.has(sourceKind)) {
     addError(
       state,
       `Undefined placeable '${stmt.component}' in place`,
       stmt.span,
     );
   }
+  resolveArguments(stmt, scope, state);
+  resolvePlaceRefs(stmt, scope, state);
+  if (stmt.rotate) resolvePlacementRotation(stmt.rotate, scope, state);
 }
 
-/**
- * Resolves place args against the current scope and reports unresolved references.
- */
-export function resolvePlaceArgs(
-  stmt: PlaceStatement,
-  scope: Scope,
-  state: State,
-): void {
-  for (const arg of stmt.args) resolveExpr(arg, scope, state);
-  for (const { value } of stmt.namedArgs) resolveExpr(value, scope, state);
-}
-
-/**
- * Resolves place refs against the current scope and reports unresolved references.
- */
-export function resolvePlaceRefs(
+/** A standalone source anchor belongs to the placed component. Qualified
+ * source anchors and placement targets resolve in the caller's scope. */
+function resolvePlaceRefs(
   stmt: PlaceStatement,
   scope: Scope,
   state: State,
 ): void {
   if (stmt.target)
     resolveFromRef(stmt.target, scope, state, stmt.span, resolveExpr);
-  if (stmt.sourceAnchor && !isStandaloneSourceAnchor(stmt.sourceAnchor)) {
-    resolveFromRef(stmt.sourceAnchor, scope, state, stmt.span, resolveExpr);
-  }
+  const source = stmt.sourceAnchor;
+  if (!source || (source.kind === 'faceRef' && source.chain.length === 1))
+    return;
+  resolveFromRef(source, scope, state, stmt.span, resolveExpr);
 }
 
-/**
- * Returns whether the input meets the `standalone source anchor` condition.
- */
-export function isStandaloneSourceAnchor(
-  ref: PlaceStatement['sourceAnchor'],
-): boolean {
-  return ref?.kind === 'faceRef' && ref.chain.length === 1;
-}
-
-/**
- * Resolves placement rotation against the current scope and reports unresolved references.
- */
-export function resolvePlacementRotation(
+/** Axis-specific rotations leave omitted coordinates implicit. */
+function resolvePlacementRotation(
   rotate: NonNullable<PlaceStatement['rotate']>,
   scope: Scope,
   state: State,
