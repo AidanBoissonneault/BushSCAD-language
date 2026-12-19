@@ -2,7 +2,14 @@ import type { ComponentStatement, TopLevelStatement } from '@bushscad/ir';
 import { addError } from '../core/errors.js';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
-import { resolveExpr } from '../references/expressions.js';
+import { resolveBindingValue, resolveExpr } from '../references/expressions.js';
+import { resolveSketch } from '../sketch/sketch.js';
+import { resolveSurface } from '../geometry/surface.js';
+import { resolveCall } from './calls.js';
+import { resolveFn } from './functions.js';
+import { resolveAnchor, resolveAnonymousObj, resolveObj } from './objects.js';
+import { resolvePlace } from './resolve-place-statement.js';
+import { resolvePathDecl } from './resolve-path-declaration.js';
 import { resolveJoint } from './joint/resolve-joint.js';
 import {
   resolveFaceModifier,
@@ -17,11 +24,12 @@ import {
 
 type Statement = TopLevelStatement | ComponentStatement;
 
-type Handlers = {
-  [K in Statement['kind']]?: (
-    stmt: Extract<Statement, { kind: K }>,
+export type StatementHandlers<S extends Statement> = {
+  [K in S['kind']]?: (
+    stmt: Extract<S, { kind: K }>,
     scope: Scope,
     state: State,
+    allowPartMetadata: boolean,
   ) => void;
 };
 
@@ -32,7 +40,20 @@ const KNOWN_BUILTIN_LIBRARY_PREFIXES = [
   'std.cutting.',
 ];
 
-const handlers: Handlers = {
+/** Shared entries validate operands. Only the surrounding scope can decide
+ * which declarations should be prebound or rebound in source order. */
+export const sharedHandlers = {
+  var: (stmt, scope, state) => resolveBindingValue(stmt.value, scope, state),
+  sketch: resolveSketch,
+  surface: resolveSurface,
+  path: resolvePathDecl,
+  obj: resolveObj,
+  refObj: resolveObj,
+  anonymousObj: resolveAnonymousObj,
+  objCall: resolveCall,
+  place: resolvePlace,
+  anchor: resolveAnchor,
+  fn: resolveFn,
   fillet: resolveFaceModifier,
   chamfer: resolveFaceModifier,
   draft: resolveFaceModifier,
@@ -56,17 +77,4 @@ const handlers: Handlers = {
   transform: resolveTransform,
   assert: (stmt, scope, state) => resolveExpr(stmt.condition, scope, state),
   joint: resolveJoint,
-};
-
-/** A handled operation skips scope-specific dispatch and local name rebinding. */
-export function resolveSharedStmt<K extends Statement['kind']>(
-  stmt: Extract<Statement, { kind: K }>,
-  scope: Scope,
-  state: State,
-): boolean {
-  const kind: K = stmt.kind;
-  const resolver = handlers[kind];
-  if (!resolver) return false;
-  resolver(stmt, scope, state);
-  return true;
-}
+} satisfies StatementHandlers<Statement>;

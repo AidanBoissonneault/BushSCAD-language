@@ -1,4 +1,5 @@
 import type {
+  AnchorDecl,
   AnonymousObjDecl,
   ObjDecl,
   ObjectOperation,
@@ -19,10 +20,17 @@ export function resolveObj(
 ): void {
   resolveObjOperation(stmt.operation, scope, state, stmt.name);
   if (stmt.kind === 'refObj') return;
-  for (const anchor of stmt.anchors) {
-    resolveFromRef(anchor.point, scope, state, anchor.span, resolveExpr);
-    recordSelectorAlias(anchor.name, anchor.point, scope, state);
-  }
+  for (const anchor of stmt.anchors) resolveAnchor(anchor, scope, state);
+}
+
+/** Named and object-local anchors record their topology after the point is resolved. */
+export function resolveAnchor(
+  anchor: AnchorDecl,
+  scope: Scope,
+  state: State,
+): void {
+  resolveFromRef(anchor.point, scope, state, anchor.span, resolveExpr);
+  recordSelectorAlias(anchor.name, anchor.point, scope, state);
 }
 
 /** Resolves an anonymous object's operation without registering a reusable name. */
