@@ -1,8 +1,3 @@
-/**
- * @file object-name-collisions.test.ts
- * @purpose Covers same-scope collisions between object-producing declarations.
- */
-
 import { describe, expect, it } from 'vitest';
 import { resolveErrors, resolveOk } from '../core/test-support.js';
 
