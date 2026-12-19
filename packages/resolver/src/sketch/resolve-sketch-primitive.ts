@@ -5,7 +5,6 @@ import type { State } from '../core/types.js';
 import { resolveExpr } from '../references/expressions.js';
 import { resolvePathSketch } from './resolve-path-sketch.js';
 import { resolveSketchPoint } from './resolve-points.js';
-import { validateBooleanComponentAliases } from './sketch-component-aliases.js';
 import { inheritSketchSegmentNames } from './sketch-reference-segments.js';
 
 type Primitive = SketchDecl['primitive'];
@@ -21,7 +20,6 @@ export function resolveSketchPrimitive(
   const p = stmt.primitive;
   switch (p.kind) {
     case 'sketchBoolean':
-      validateBooleanComponentAliases(p, state);
       resolveNested(p.left);
       return resolveNested(p.right);
     case 'sketchAlias':

@@ -25,9 +25,8 @@ export function registerSketchSegmentNames(
   if (names.size) state.profileSketchSegments.set(sketch.name, names);
 }
 
-/** Report aliases before their descendants and left operands before right ones.
- * Both selector registration and duplicate diagnostics depend on this order. */
-export function visitProfile(
+/** Visit member paths in source order so selector iteration is stable. */
+function visitProfile(
   primitive: SketchPrimitive,
   prefix: string,
   visit: (node: SketchPrimitive, prefix: string) => void,

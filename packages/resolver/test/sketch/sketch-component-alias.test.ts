@@ -79,6 +79,25 @@ part aliases {
       "Duplicate sketch component alias 'groupA.edge'",
     ]);
   });
+
+  it('reports each right-side alias once per conflicting branch, relative to that branch', () => {
+    expect(
+      resolveErrors(`
+sketch paired = (
+  (rect(bad,1) as same + rect(2,3) as same) as groupA +
+  (rect(1,2) as same + rect(3,1) as same) as groupA
+) as outerGroup;
+`),
+    ).toEqual([
+      "Duplicate sketch component alias 'groupA'",
+      "Duplicate sketch component alias 'groupA.same'",
+      "Duplicate sketch component alias 'groupA.same'",
+      "Duplicate sketch component alias 'same'",
+      "Undefined variable 'bad'",
+      "Duplicate sketch component alias 'same'",
+    ]);
+  });
+
   it('diagnoses duplicate aliases across Boolean branches', () => {
     const errors = resolveErrors(`
 sketch crossed = rect(60, 20) as bar + rect(20, 60) as bar;
