@@ -77,22 +77,3 @@ function requireSurface(
     addError(state, `Undefined surface '${name}' in ${context}`, span);
   }
 }
-
-/**
- * Handles reject surface as solid in the geometry flow.
- */
-export function rejectSurfaceAsSolid(
-  name: string,
-  scope: Scope,
-  state: State,
-  span: SurfaceDecl['span'],
-  context: string,
-): boolean {
-  if (scope.lookup(name) !== 'surface') return false;
-  addError(
-    state,
-    `Open surface '${name}' cannot be used as a solid object in ${context}`,
-    span,
-  );
-  return true;
-}
