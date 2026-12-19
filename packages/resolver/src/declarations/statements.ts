@@ -2,7 +2,7 @@ import type { TopLevelStatement } from '@bushscad/ir';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
 import { resolvePart } from './body/resolve-body.js';
-import { resolveDrawing } from './drawing/resolve-drawing.js';
+import { resolveDrawing } from './qualified-objects.js';
 import { sharedHandlers, type StatementHandlers } from './shared-statements.js';
 
 const handlers: StatementHandlers<TopLevelStatement> = {

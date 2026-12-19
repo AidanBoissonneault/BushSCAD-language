@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file metadata-syntax.test.ts
- * @purpose Tests metadata syntax behavior in the declarations in resolver package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { resolveErrors } from '../core/test-support.js';
 

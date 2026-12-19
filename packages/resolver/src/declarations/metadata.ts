@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file metadata.ts
- * @purpose Provides metadata behavior for the declarations in resolver package.
- * @last-edited October 6, 2026
- */
-
 import type { MetadataAssignment } from '@bushscad/ir';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
@@ -13,12 +6,8 @@ import { resolveExpr } from '../references/expressions.js';
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
-/**
- * Resolves a metadata assignment and validates its target scope.
- * Metadata assignment is a body-level declaration, not a general property
- * assignment. The resolver enforces that metadata is only used as a direct
- * part/ref body statement and that object metadata names an object in scope.
- */
+/** Metadata belongs directly in part and ref bodies. Check the target
+ * and value independently so a misplaced assignment still reports both. */
 export function resolveMetadataAssignment(
   stmt: MetadataAssignment,
   scope: Scope,

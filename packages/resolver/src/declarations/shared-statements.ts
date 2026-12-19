@@ -10,7 +10,7 @@ import { resolveFn } from './functions.js';
 import { resolveAnchor, resolveAnonymousObj, resolveObj } from './objects.js';
 import { resolvePlace } from './resolve-place-statement.js';
 import { resolvePathDecl } from './resolve-path-declaration.js';
-import { resolveJoint } from './joint/resolve-joint.js';
+import { resolveJoint } from './qualified-objects.js';
 import {
   resolveFaceModifier,
   resolveShapeRepair,
