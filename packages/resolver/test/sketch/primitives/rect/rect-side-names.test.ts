@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file rect-side-names.test.ts
- * @purpose Tests rect side names behavior in the sketch in resolver package.
- * @last-edited October 6, 2026
- */
-
 import { describe, it } from 'vitest';
 import { resolveOk } from '../../../core/test-support.js';
 

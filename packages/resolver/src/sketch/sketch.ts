@@ -13,7 +13,7 @@ export function resolveSketch(
   scope: Scope,
   state: State,
 ): void {
-  resolveCompactSketchDimensions(stmt, scope, state);
+  resolveCompactSketchDimensions(stmt.primitive, scope, state);
   resolveSketchPrimitive(stmt, scope, state, (primitive) =>
     resolveSketch({ ...stmt, primitive }, scope, state),
   );

@@ -1,17 +1,8 @@
-/**
- * @author Aidan Boissonneault
- * @file compact-primitive-dimensions.test.ts
- * @purpose Tests compact primitive dimensions behavior in the sketch in resolver package.
- * @last-edited October 6, 2026
- */
-
 import { parse } from '@bushscad/parser';
 import { describe, expect, it } from 'vitest';
 import { resolve } from '../../src/index.js';
 
-/**
- * Handles resolved in the sketch flow.
- */
+/** Assignment checks need both the diagnostics and the expressions bound in the AST. */
 function resolved(source: string) {
   const parsed = parse(source, 'compact-dimensions.bscd');
   expect(parsed.errors.map((error) => error.message)).toEqual([]);
@@ -19,6 +10,35 @@ function resolved(source: string) {
 }
 
 describe('compact primitive dimension resolution', () => {
+  it('uses the distance across opposite sides, including reversed aliases', () => {
+    const result = resolved(`
+sketch panel = rect(_, _, right: far, left: near);
+@(panel.far, panel.near) = 15;
+@(panel.top, panel.bottom) = 9;
+`);
+    expect(result.errors).toEqual([]);
+    expect(result.ast.statements[0]).toMatchObject({
+      primitive: {
+        width: { kind: 'number', value: 15 },
+        height: { kind: 'number', value: 9 },
+        compactDimensions: [{ parameter: 'width' }, { parameter: 'height' }],
+      },
+    });
+  });
+
+  it('checks offsets before reporting duplicates and keeps the first expression', () => {
+    const result = resolved(`
+sketch hole = circle(_);
+@hole.diameter = firstSize at labelOffset;
+@hole.diameter = discarded;
+`);
+    expect(result.errors.map((error) => error.message)).toEqual([
+      "Undefined variable 'labelOffset'",
+      "Compact primitive parameter 'diameter' has more than one dimension assignment",
+      "Undefined variable 'firstSize'",
+    ]);
+  });
+
   it('binds rectangle and circle placeholders from owned assignments', () => {
     const result = resolved(`
 var plate_width = 77.808;
@@ -60,11 +80,7 @@ sketch plate = rect(_, 20);
     expect(parsed.errors.map((error) => error.message)).toContain(
       "No compact primitive owns dimension reference 'missing'",
     );
-    const result = resolve(
-      parsed.ast,
-      'compact-dimensions.bscd',
-      () => null,
-    );
+    const result = resolve(parsed.ast, 'compact-dimensions.bscd', () => null);
     expect(result.errors.map((error) => error.message)).toContain(
       "Compact primitive '_' for 'width' requires a following @ dimension assignment",
     );

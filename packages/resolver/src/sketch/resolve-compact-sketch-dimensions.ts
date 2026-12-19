@@ -1,17 +1,10 @@
-/**
- * @author Aidan Boissonneault
- * @file resolve-compact-sketch-dimensions.ts
- * @purpose Resolves compact sketch dimensions for the sketch in resolver package.
- * @last-edited October 6, 2026
- */
-
 import type {
   CompactSketchDimensionDecl,
   CompactDimensionPrimitive,
   CompactSketchParameter,
   Expr,
   RectSide,
-  SketchDecl,
+  SketchPrimitive,
 } from '@bushscad/ir';
 import {
   compactDimensionPrimitiveOwnsReference,
@@ -22,51 +15,70 @@ import type { State } from '../core/types.js';
 import { addError } from '../core/errors.js';
 import { resolveExpr } from '../references/expressions.js';
 
-/**
- * Binds compact `_` slots and resolves dimension assignment expressions.
- * `_` is deliberately not a general expression. Replacing it with the owned
- * assignment before normal primitive resolution keeps that restriction local
- * while still allowing pre-existing source expressions on the assignment RHS.
- */
+type Rectangle = Extract<
+  CompactDimensionPrimitive,
+  { kind: 'rect' | 'roundrect' }
+>;
+
+const sides: readonly RectSide[] = ['bottom', 'right', 'top', 'left'];
+
+/** A plain primitive has no binding work. Only placements, Booleans and
+ * mixed paths can carry assignments on behalf of a nested owner. */
 export function resolveCompactSketchDimensions(
-  sketch: SketchDecl,
+  primitive: SketchPrimitive,
   scope: Scope,
   state: State,
 ): void {
-  for (const primitive of compactDimensionPrimitives(sketch.primitive)) {
+  if (
+    primitive.kind === 'sketchAt' ||
+    primitive.kind === 'sketchBoolean' ||
+    primitive.kind === 'pathSketch'
+  ) {
+    for (const owner of compactDimensionPrimitives(primitive)) {
+      resolvePrimitiveDimensions(owner, scope, state);
+    }
+  } else if (
+    'dimensionPlaceholders' in primitive ||
+    'compactDimensions' in primitive
+  ) {
     resolvePrimitiveDimensions(primitive, scope, state);
   }
 }
 
-/**
- * Resolves primitive dimensions against the current scope and reports unresolved references.
- */
+/** A placeholder transfers its assignment to the primitive. Ordinary
+ * measurements still resolve in place, including any exterior offset. */
 function resolvePrimitiveDimensions(
   primitive: CompactDimensionPrimitive,
   scope: Scope,
   state: State,
 ): void {
-  const bound = new Set<CompactSketchParameter>();
-  for (const dimension of primitive.compactDimensions ?? []) {
-    resolvePrimitiveDimension(primitive, dimension, bound, scope, state);
+  const { dimensionPlaceholders: placeholders, compactDimensions: dimensions } =
+    primitive;
+  if (!placeholders && !dimensions?.length) return;
+  const bound = placeholders ? new Set<CompactSketchParameter>() : undefined;
+  if (dimensions) {
+    for (const dimension of dimensions) {
+      resolvePrimitiveDimension(primitive, dimension, bound, scope, state);
+    }
   }
-  validateBoundPlaceholders(primitive, bound, state);
+  if (bound) validateBoundPlaceholders(primitive, bound, state);
 }
 
-/**
- * Resolves primitive dimension against the current scope and reports unresolved references.
- */
+/** A second assignment must not overwrite the original bound expression
+ * or introduce additional errors from its discarded value. */
 function resolvePrimitiveDimension(
   primitive: CompactDimensionPrimitive,
   dimension: CompactSketchDimensionDecl,
-  bound: Set<CompactSketchParameter>,
+  bound: Set<CompactSketchParameter> | undefined,
   scope: Scope,
   state: State,
 ): void {
-  const parameter = dimensionParameter(primitive, dimension);
-  validateDimensionTarget(primitive, dimension, state);
+  validateReference(primitive, dimension.target, dimension, state);
+  if (dimension.ref)
+    validateReference(primitive, dimension.ref, dimension, state);
   if (dimension.offset) resolveExpr(dimension.offset, scope, state);
-  if (!parameter || !primitive.dimensionPlaceholders?.[parameter]) {
+  const parameter = bound && dimensionParameter(primitive, dimension);
+  if (!bound || !parameter || !primitive.dimensionPlaceholders?.[parameter]) {
     resolveExpr(dimension.value, scope, state);
     return;
   }
@@ -83,96 +95,85 @@ function resolvePrimitiveDimension(
   bound.add(parameter);
 }
 
-/**
- * Validates bound placeholders and reports any violations.
- */
+/** Report missing assignments at the original underscores, in source order. */
 function validateBoundPlaceholders(
   primitive: CompactDimensionPrimitive,
   bound: Set<CompactSketchParameter>,
   state: State,
 ): void {
-  for (const parameter of placeholderParameters(primitive)) {
+  const placeholders = primitive.dimensionPlaceholders!;
+  for (const parameter of Object.keys(
+    placeholders,
+  ) as CompactSketchParameter[]) {
     if (!bound.has(parameter)) {
       addError(
         state,
         `Compact primitive '_' for '${parameter}' requires a following @ dimension assignment`,
-        primitive.dimensionPlaceholders![parameter]!,
+        placeholders[parameter]!,
       );
     }
   }
 }
 
-/**
- * Builds the dimension data required by the current drawing.
- */
+/** A circle's radius can be displayed but only a diameter can fill its slot. */
 function dimensionParameter(
   primitive: CompactDimensionPrimitive,
-  dimension: CompactSketchDimensionDecl,
-): CompactSketchParameter | undefined {
-  if (dimension.ref) return pairParameter(primitive, dimension);
-  const direct = directDimensionParameter(primitive, dimension.target);
-  if (direct) return direct;
-  if (primitive.kind !== 'rect' && primitive.kind !== 'roundrect')
-    return undefined;
-  const side = rectangleSide(primitive, dimension.target);
-  return side === 'bottom' || side === 'top'
-    ? 'width'
-    : side === 'left' || side === 'right'
-      ? 'height'
-      : undefined;
-}
-
-/**
- * Handles direct dimension parameter in the sketch flow.
- */
-function directDimensionParameter(
-  primitive: CompactDimensionPrimitive,
-  target: string,
+  { target, ref }: CompactSketchDimensionDecl,
 ): CompactSketchParameter | undefined {
   if (primitive.kind === 'circle') {
-    return target === 'diameter' ? 'diameter' : undefined;
+    return !ref && target === 'diameter' ? 'diameter' : undefined;
   }
   if (primitive.kind === 'ellipse') {
-    return target === 'width' || target === 'height' ? target : undefined;
+    return !ref && (target === 'width' || target === 'height')
+      ? target
+      : undefined;
   }
-  return primitive.kind === 'roundrect' && target === 'radius'
-    ? 'radius'
-    : undefined;
+  return rectangleParameter(primitive, target, ref);
 }
 
-/**
- * Handles pair parameter in the sketch flow.
- */
-function pairParameter(
-  primitive: CompactDimensionPrimitive,
-  dimension: CompactSketchDimensionDecl,
+/** A single side measures its own length. Two opposite sides measure
+ * the gap between them, which uses the other axis. */
+function rectangleParameter(
+  primitive: Rectangle,
+  target: string,
+  ref: string | undefined,
 ): CompactSketchParameter | undefined {
-  if (primitive.kind !== 'rect' && primitive.kind !== 'roundrect')
-    return undefined;
-  const first = rectangleSide(primitive, dimension.target);
-  const second = rectangleSide(primitive, dimension.ref!);
-  const pairs: Partial<Record<string, CompactSketchParameter>> = {
-    'left:right': 'width',
-    'right:left': 'width',
-    'bottom:top': 'height',
-    'top:bottom': 'height',
-  };
-  return pairs[`${first}:${second}`];
+  if (primitive.kind === 'roundrect' && target === 'radius' && !ref)
+    return 'radius';
+  const side = rectangleSide(primitive, target);
+  if (!side) return undefined;
+  if (!ref) return side === 'bottom' || side === 'top' ? 'width' : 'height';
+  return separationAxis(side, rectangleSide(primitive, ref));
 }
 
-/**
- * Validates dimension target and reports any violations.
- */
-function validateDimensionTarget(
+function separationAxis(
+  first: RectSide,
+  second: RectSide | undefined,
+): CompactSketchParameter | undefined {
+  if (
+    (first === 'left' && second === 'right') ||
+    (first === 'right' && second === 'left')
+  )
+    return 'width';
+  if (
+    (first === 'bottom' && second === 'top') ||
+    (first === 'top' && second === 'bottom')
+  )
+    return 'height';
+  return undefined;
+}
+
+/** An origin reference is global. All other references must belong to
+ * this primitive, including the second endpoint of a distance. */
+function validateReference(
   primitive: CompactDimensionPrimitive,
+  reference: string,
   dimension: CompactSketchDimensionDecl,
   state: State,
 ): void {
-  for (const reference of [dimension.target, dimension.ref].filter(
-    (item): item is string => Boolean(item),
-  )) {
-    if (reference === 'origin' || reference.startsWith('origin.')) continue;
-    if (compactDimensionPrimitiveOwnsReference(primitive, reference)) continue;
+  if (!reference || reference === 'origin' || reference.startsWith('origin.'))
+    return;
+  if (!compactDimensionPrimitiveOwnsReference(primitive, reference)) {
     addError(
       state,
       `Unknown compact ${primitive.kind} dimension reference '${reference}'`,
@@ -181,14 +182,11 @@ function validateDimensionTarget(
   }
 }
 
-/**
- * Creates rectangle geometry from the supplied dimensions.
- */
+/** Match aliases in the same order as the built-in side names. */
 function rectangleSide(
-  primitive: Exclude<CompactDimensionPrimitive, { kind: 'circle' | 'ellipse' }>,
+  primitive: Rectangle,
   reference: string,
 ): RectSide | undefined {
-  const sides: RectSide[] = ['bottom', 'right', 'top', 'left'];
   return sides.find(
     (side) =>
       reference === side ||
@@ -196,9 +194,7 @@ function rectangleSide(
   );
 }
 
-/**
- * Handles assign parameter in the sketch flow.
- */
+/** Preserve the expression and its span for the normal evaluation path. */
 function assignParameter(
   primitive: CompactDimensionPrimitive,
   parameter: CompactSketchParameter,
@@ -212,15 +208,4 @@ function assignParameter(
     primitive.height = value;
   else if (parameter === 'radius' && primitive.kind === 'roundrect')
     primitive.radius = value;
-}
-
-/**
- * Handles placeholder parameters in the sketch flow.
- */
-function placeholderParameters(
-  primitive: CompactDimensionPrimitive,
-): CompactSketchParameter[] {
-  return Object.keys(
-    primitive.dimensionPlaceholders ?? {},
-  ) as CompactSketchParameter[];
 }
