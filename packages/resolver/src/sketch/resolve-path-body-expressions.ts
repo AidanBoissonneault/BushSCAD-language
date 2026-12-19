@@ -1,156 +1,108 @@
-/**
- * @author Aidan Boissonneault
- * @file resolve-path-body-expressions.ts
- * @purpose Resolves path body expressions for the sketch in resolver package.
- * @last-edited October 6, 2026
- */
-
-import type {
-  PathBodyExpression,
-  PathBodyExpressionDecl,
-  PathClosedBodyDecl,
-  PathIgnoredBodyExpressionDecl,
-  PathSketchPrimitive,
-} from '@bushscad/ir';
+import type { PathBodyExpression, PathSketchPrimitive } from '@bushscad/ir';
+import { addError } from '../core/errors.js';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
-import { addError } from '../core/errors.js';
 import { resolveSketchPoint } from './resolve-points.js';
 
-/**
- * Body declaration is tagged by kind: 'point', 'expression', and 'ignoredExpression'.
- */
-type BodyDeclaration =
-  | { kind: 'point'; declaration: PathClosedBodyDecl }
-  | { kind: 'expression'; declaration: PathBodyExpressionDecl }
-  | {
-      kind: 'ignoredExpression';
-      declaration: PathIgnoredBodyExpressionDecl;
-    };
-
-/**
- * Resolves path-local body aliases and validates their feature dependencies.
- * Body expressions share a sequential alias namespace while path features are
- * visible throughout the path. Keeping that precedence here makes `a = loop(x)`
- * followed by `b = a - y` deterministic without conflating body and segment
- * declarations in the main path resolver.
- */
+/** Path features are visible throughout the sketch, but named bodies can
+ * only refer to earlier aliases. Restore source order across the AST's
+ * separate lists without sorting any of the caller's arrays in place. */
 export function resolvePathBodyExpressions(
-  primitive: PathSketchPrimitive,
-  segmentNames: ReadonlySet<string>,
+  path: PathSketchPrimitive,
+  segments: ReadonlySet<string>,
   scope: Scope,
   state: State,
 ): void {
-  const aliases = new Set<string>();
-  for (const item of orderedBodyDeclarations(primitive)) {
-    if (item.kind === 'ignoredExpression') {
-      resolveBodyExpression(
-        item.declaration.expression,
-        aliases,
-        segmentNames,
-        state,
-      );
-      continue;
-    }
-    if (aliases.has(item.declaration.name)) {
-      addError(
-        state,
-        `Duplicate closed body '${item.declaration.name}'`,
-        item.declaration.span,
-      );
-    }
-    if (item.kind === 'point') {
-      resolveSketchPoint(item.declaration.point, scope, state);
-    } else {
-      resolveBodyExpression(
-        item.declaration.expression,
-        aliases,
-        segmentNames,
-        state,
-      );
-    }
-    aliases.add(item.declaration.name);
+  if (
+    path.closedBodies.length ||
+    path.bodyExpressions.length ||
+    path.ignoredBodyExpressions.length
+  ) {
+    resolveDeclarations(path, segments, scope, state);
   }
-
-  for (const declaration of primitive.ignoredClosedBodies) {
+  for (const declaration of path.ignoredClosedBodies) {
     resolveSketchPoint(declaration.point, scope, state);
   }
 }
 
-/**
- * Handles ordered body declarations in the sketch flow.
- */
-function orderedBodyDeclarations(
-  primitive: PathSketchPrimitive,
-): BodyDeclaration[] {
-  return [
-    ...primitive.closedBodies.map(
-      (declaration): BodyDeclaration => ({
-        kind: 'point',
-        declaration,
-      }),
-    ),
-    ...primitive.bodyExpressions.map(
-      (declaration): BodyDeclaration => ({
-        kind: 'expression',
-        declaration,
-      }),
-    ),
-    ...primitive.ignoredBodyExpressions.map(
-      (declaration): BodyDeclaration => ({
-        kind: 'ignoredExpression',
-        declaration,
-      }),
-    ),
-  ].sort((a, b) => compareSpans(a.declaration.span, b.declaration.span));
+/** Ignored expressions can use a prior name but never introduce one.
+ * Point-based and expression-based bodies share the same namespace. */
+function resolveDeclarations(
+  path: PathSketchPrimitive,
+  segments: ReadonlySet<string>,
+  scope: Scope,
+  state: State,
+): void {
+  const aliases = new Set<string>();
+  const declarations = [
+    ...path.closedBodies,
+    ...path.bodyExpressions,
+    ...path.ignoredBodyExpressions,
+  ];
+  declarations.sort(
+    (a, b) => a.span.line - b.span.line || a.span.col - b.span.col,
+  );
+  for (const declaration of declarations) {
+    if (declaration.kind === 'ignoredBodyExpression') {
+      resolveBodyExpression(declaration.expression, aliases, segments, state);
+      continue;
+    }
+    if (aliases.has(declaration.name)) {
+      addError(
+        state,
+        `Duplicate closed body '${declaration.name}'`,
+        declaration.span,
+      );
+    }
+    if (declaration.kind === 'closedBody') {
+      resolveSketchPoint(declaration.point, scope, state);
+    } else {
+      resolveBodyExpression(declaration.expression, aliases, segments, state);
+    }
+    aliases.add(declaration.name);
+  }
 }
 
-/**
- * Resolves body expression against the current scope and reports unresolved references.
- */
+/** All Boolean operators validate both operands in source order. Keep
+ * pending right operands off the call stack for long chains of bodies. */
 function resolveBodyExpression(
   expression: PathBodyExpression,
   aliases: ReadonlySet<string>,
-  segmentNames: ReadonlySet<string>,
+  segments: ReadonlySet<string>,
   state: State,
 ): void {
-  if (expression.kind === 'pathBodyBoolean') {
-    resolveBodyExpression(expression.left, aliases, segmentNames, state);
-    resolveBodyExpression(expression.right, aliases, segmentNames, state);
-    return;
+  if (expression.kind !== 'pathBodyBoolean') {
+    return resolveBodyName(expression, aliases, segments, state);
   }
-  if (expression.kind === 'pathBodyLoop') {
-    validateFeature(
-      expression.featureName,
-      segmentNames,
-      expression.span,
-      state,
-    );
-    return;
+  if (
+    expression.left.kind !== 'pathBodyBoolean' &&
+    expression.right.kind !== 'pathBodyBoolean'
+  ) {
+    resolveBodyName(expression.left, aliases, segments, state);
+    return resolveBodyName(expression.right, aliases, segments, state);
   }
-  if (aliases.has(expression.name)) return;
-  validateFeature(expression.name, segmentNames, expression.span, state);
+  let node: PathBodyExpression | undefined = expression;
+  const pending: PathBodyExpression[] = [];
+  while (node) {
+    while (node.kind === 'pathBodyBoolean') {
+      pending.push(node.right);
+      node = node.left;
+    }
+    resolveBodyName(node, aliases, segments, state);
+    node = pending.pop();
+  }
 }
 
-/**
- * Validates feature and reports any violations.
- */
-function validateFeature(
-  name: string,
-  segmentNames: ReadonlySet<string>,
-  span: PathBodyExpression['span'],
+/** An explicit loop always selects a path feature, even when a body
+ * alias with that name is already visible. */
+function resolveBodyName(
+  node: Exclude<PathBodyExpression, { kind: 'pathBodyBoolean' }>,
+  aliases: ReadonlySet<string>,
+  segments: ReadonlySet<string>,
   state: State,
 ): void {
-  if (segmentNames.has(name)) return;
-  addError(state, `Unknown path body or feature '${name}'`, span);
-}
-
-/**
- * Compares spans using the requested criteria.
- */
-function compareSpans(
-  a: PathBodyExpression['span'],
-  b: PathBodyExpression['span'],
-): number {
-  return a.line - b.line || a.col - b.col;
+  if (node.kind === 'pathBodyRef' && aliases.has(node.name)) return;
+  const name = node.kind === 'pathBodyRef' ? node.name : node.featureName;
+  if (!segments.has(name))
+    addError(state, `Unknown path body or feature '${name}'`, node.span);
 }

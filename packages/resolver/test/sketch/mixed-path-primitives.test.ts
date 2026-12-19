@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file mixed-path-primitives.test.ts
- * @purpose Tests mixed path primitives behavior in the sketch in resolver package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { resolveErrors, resolveOk } from '../core/test-support.js';
 

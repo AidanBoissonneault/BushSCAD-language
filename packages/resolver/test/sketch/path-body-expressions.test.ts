@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file path-body-expressions.test.ts
- * @purpose Tests path body expressions behavior in the sketch in resolver package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { resolveErrors, resolveOk } from '../core/test-support.js';
 
@@ -25,6 +18,40 @@ sketch profile = path(
 `;
 
 describe('path body expression resolution', () => {
+  it('resolves long body expressions left to right without exhausting the call stack', () => {
+    const pieces = Array(12000).fill('edge').join(' + ');
+    expect(
+      resolveErrors(`
+sketch s = path(
+  edge = line((0,0), (1,0)),
+  combined = missingFirst + ${pieces} - missingLast
+);
+`),
+    ).toEqual([
+      "Unknown path body or feature 'missingFirst'",
+      "Unknown path body or feature 'missingLast'",
+    ]);
+  });
+
+  it('orders ignored expressions with named bodies and resolves explicit loops as features', () => {
+    expect(
+      resolveErrors(`
+sketch s = path(
+  edge = line((0,0), (1,0)),
+  found = closed(1,2),
+  ignore(later + bad),
+  later = found - edge,
+  found = loop(found)
+);
+`),
+    ).toEqual([
+      "Unknown path body or feature 'later'",
+      "Unknown path body or feature 'bad'",
+      "Duplicate closed body 'found'",
+      "Unknown path body or feature 'found'",
+    ]);
+  });
+
   it('resolves direct feature algebra, prior aliases, and ignored expressions', () => {
     resolveOk(`
 sketch profile = path(
