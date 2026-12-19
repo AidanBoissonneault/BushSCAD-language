@@ -21,6 +21,54 @@ const innerSpan: SourceSpan = {
 };
 
 describe('interaction declaration spans', () => {
+  it('finds the narrowest enclosing declaration before nonmatching neighbors', () => {
+    const enclosing = {
+      span: { ...outerSpan, endLine: 800 },
+      name: 'enclosing',
+    };
+    const profile = { span: { ...innerSpan, endLine: 640 }, name: 'profile' };
+    const neighbors = Array.from({ length: 512 }, (_, i) => ({
+      name: `neighbor${i}`,
+      span: { file: outerSpan.file, line: i + 6, col: 1, endCol: 5 },
+    }));
+    const lookup = declarationLookup([enclosing, ...neighbors, profile]);
+    expect(lookup({ file: outerSpan.file, line: 510, col: 5 })).toBe(
+      neighbors[504],
+    );
+    expect(
+      lookup({
+        file: outerSpan.file,
+        line: 510,
+        col: 5,
+        endLine: 640,
+        endCol: 8,
+      }),
+    ).toBe(profile);
+    expect(
+      lookup({
+        file: outerSpan.file,
+        line: 510,
+        col: 5,
+        endLine: 640,
+        endCol: 9,
+      }),
+    ).toBe(enclosing);
+  });
+
+  it('keeps the original declaration order across overlapping ranges on one line', () => {
+    const first = {
+      span: { file: 'one', line: 1, col: 12, endCol: 30 },
+      name: 'first',
+    };
+    const second = {
+      span: { file: 'one', line: 1, col: 2, endCol: 20 },
+      name: 'second',
+    };
+    const span = { file: 'one', line: 1, col: 12, endCol: 20 };
+    expect(declarationLookup([first, second])(span)).toBe(first);
+    expect(declarationLookup([second, first])(span)).toBe(second);
+  });
+
   it('collects valid declarations once and chooses the narrowest containing span', () => {
     const inner = {
       kind: 'sketch',

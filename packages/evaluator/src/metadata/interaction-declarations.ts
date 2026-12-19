@@ -58,61 +58,95 @@ function appendInteractionDeclaration(
   });
 }
 
-/** Most objects occupy one line. Keep enclosing parts in a separate list so
- * a long part costs one entry regardless of its source length. */
+type Interval = {
+  source: InteractionDeclarationSource;
+  order: number;
+  size: number;
+  furthest: SourceSpan;
+  left?: Interval;
+  right?: Interval;
+};
+
+/** Authored declarations can share a line or cover thousands of lines.
+ * Index ranges per source file so neither case requires a full scan for
+ * every emitted operation. Unrolled instances can share a cached lookup. */
 export function declarationLookup(
   declarations: readonly InteractionDeclarationSource[],
 ) {
-  const lines = new Map<number, number[]>();
-  const multiline: number[] = [];
-  declarations.forEach(({ span }, index) => {
-    if ((span.endLine ?? span.line) !== span.line) {
-      multiline.push(index);
-      return;
-    }
-    const line = lines.get(span.line);
-    if (line) line.push(index);
-    else lines.set(span.line, [index]);
+  const files = new Map<string, Interval[]>();
+  declarations.forEach((source, order) => {
+    const { span } = source;
+    const interval = { source, order, size: spanSize(span), furthest: span };
+    const entries = files.get(span.file);
+    if (entries) entries.push(interval);
+    else files.set(span.file, [interval]);
   });
-
-  // Unrolled operations and the sketch pass revisit the same authored spans.
+  const roots = new Map<string, Interval>();
+  for (const [file, entries] of files) {
+    entries.sort((a, b) => compareStart(a.source.span, b.source.span));
+    roots.set(file, buildIndex(entries, 0, entries.length));
+  }
   const cache = new Map<SourceSpan, InteractionDeclarationSource>();
   return (span: SourceSpan): InteractionDeclarationSource => {
     const cached = cache.get(span);
     if (cached) return cached;
-    const source = closestDeclaration(
-      span,
-      declarations,
-      lines.get(span.line) ?? [],
-      multiline,
-    );
+    const source = closest(roots.get(span.file), span)?.source ?? { span };
     cache.set(span, source);
     return source;
   };
 }
 
-/** Equal-size spans must still prefer the first authored declaration even
- * when the two candidates came from different buckets. */
-function closestDeclaration(
-  span: SourceSpan,
-  declarations: readonly InteractionDeclarationSource[],
-  local: number[],
-  multiline: number[],
-): InteractionDeclarationSource {
-  let best = Infinity;
-  let size = Infinity;
-  for (const bucket of [local, multiline]) {
-    for (const index of bucket) {
-      const candidate = declarations[index]!;
-      if (!contains(candidate.span, span)) continue;
-      const current = spanSize(candidate.span);
-      if (current < size || (current === size && index < best)) {
-        best = index;
-        size = current;
-      }
-    }
+/** Choose medians to bound tree depth. Each subtree records the furthest
+ * inclusive end among its declarations, including enclosing parts. */
+function buildIndex(entries: Interval[], start: number, end: number): Interval {
+  const middle = Math.floor((start + end) / 2);
+  const root = entries[middle];
+  if (start < middle) {
+    root.left = buildIndex(entries, start, middle);
+    if (compareEnd(root.left.furthest, root.furthest) > 0)
+      root.furthest = root.left.furthest;
   }
-  return declarations[best] ?? { span };
+  if (middle + 1 < end) {
+    root.right = buildIndex(entries, middle + 1, end);
+    if (compareEnd(root.right.furthest, root.furthest) > 0)
+      root.furthest = root.right.furthest;
+  }
+  return root;
+}
+
+/** Prune only ranges that cannot contain the entire operation. An equal
+ * width still favors the first authored declaration regardless of tree order. */
+function closest(
+  node: Interval | undefined,
+  span: SourceSpan,
+  best?: Interval,
+): Interval | undefined {
+  if (!node || compareEnd(node.furthest, span) < 0) return best;
+  if (compareStart(node.source.span, span) <= 0) {
+    if (compareEnd(node.source.span, span) >= 0 && precedes(node, best))
+      best = node;
+    best = closest(node.right, span, best);
+  }
+  return closest(node.left, span, best);
+}
+
+function precedes(candidate: Interval, best?: Interval): boolean {
+  return (
+    !best ||
+    candidate.size < best.size ||
+    (candidate.size === best.size && candidate.order < best.order)
+  );
+}
+
+function compareStart(a: SourceSpan, b: SourceSpan): number {
+  return a.line - b.line || a.col - b.col;
+}
+
+function compareEnd(a: SourceSpan, b: SourceSpan): number {
+  return (
+    (a.endLine ?? a.line) - (b.endLine ?? b.line) ||
+    (a.endCol ?? a.col) - (b.endCol ?? b.col)
+  );
 }
 
 function isSpan(value: unknown): value is SourceSpan {
@@ -123,29 +157,6 @@ function isSpan(value: unknown): value is SourceSpan {
     typeof span.line === 'number' &&
     typeof span.col === 'number'
   );
-}
-
-function contains(outer: SourceSpan, inner: SourceSpan): boolean {
-  return (
-    outer.file === inner.file &&
-    beforeOrEqual(outer.line, outer.col, inner.line, inner.col) &&
-    beforeOrEqual(
-      inner.endLine ?? inner.line,
-      inner.endCol ?? inner.col,
-      outer.endLine ?? outer.line,
-      outer.endCol ?? outer.col,
-    )
-  );
-}
-
-/** Inclusive endpoints allow an operation to match its own declaration exactly. */
-function beforeOrEqual(
-  line: number,
-  col: number,
-  lastLine: number,
-  lastCol: number,
-): boolean {
-  return line === lastLine ? col <= lastCol : line < lastLine;
 }
 
 function spanSize(span: SourceSpan): number {
