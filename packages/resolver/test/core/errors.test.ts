@@ -4,6 +4,19 @@ import { resolve } from '../../src/index.js';
 import { noFiles, resolveErrors } from './test-support.js';
 
 describe('resolver errors', () => {
+  it('reports missing targets before dimensions at file and part scope', () => {
+    const operations = 'shell(box, wall); thread(pin, external, dia, step);';
+    const expected = [
+      "Undefined object 'box' in shell",
+      "Undefined variable 'wall'",
+      "Undefined object 'pin' in thread",
+      "Undefined variable 'dia'",
+      "Undefined variable 'step'",
+    ];
+    expect(resolveErrors(operations)).toEqual(expected);
+    expect(resolveErrors(`part p { ${operations} }`)).toEqual(expected);
+  });
+
   it('undefined variable', () => {
     const errors = resolveErrors('var x = missing_var;');
     expect(errors.some((e) => e.includes("'missing_var'"))).toBe(true);

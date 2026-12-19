@@ -1,8 +1,8 @@
+import { addError } from '../core/errors.js';
+import { isKnownBuiltinLibrary } from './resolve-path-declaration.js';
+import { requireTargetObject } from './object-target-validation.js';
 import { resolveDefeature } from './defeature/resolve-defeature.js';
 import { resolveHeal } from './heal/resolve-heal.js';
-import { resolveUse } from './use/resolve-use.js';
-import { resolveThread } from './thread/resolve-thread.js';
-import { resolveShell } from './shell/resolve-shell.js';
 import type { ComponentStatement, TopLevelStatement } from '@bushscad/ir';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
@@ -17,7 +17,7 @@ import { resolveRotate } from './rotate/resolve-rotate.js';
 import { resolveTransform } from './transform/resolve-transform.js';
 import { resolveJoint } from './joint/resolve-joint.js';
 
-export type Statement = TopLevelStatement | ComponentStatement;
+type Statement = TopLevelStatement | ComponentStatement;
 
 type Handlers = {
   [K in Statement['kind']]?: (
@@ -31,11 +31,14 @@ const handlers: Handlers = {
   fillet: resolveFilletDetail,
   chamfer: resolveChamferDetail,
   draft: resolveDraftDetail,
-  shell: resolveShell,
-  thread: resolveThread,
+  shell: resolveTargetDimensions,
+  thread: resolveTargetDimensions,
   heal: resolveHeal,
   defeature: resolveDefeature,
-  use: resolveUse,
+  use: (stmt, _scope, state) => {
+    if (!isKnownBuiltinLibrary(stmt.library))
+      addError(state, `Unknown built-in library '${stmt.library}'`, stmt.span);
+  },
   fit: (stmt, scope) => scope.define(stmt.fitName, 'fit'),
   rotate: resolveRotate,
   patternLinear: resolvePatternLinear,
@@ -57,4 +60,18 @@ export function resolveSharedStmt<K extends Statement['kind']>(
   if (!resolver) return false;
   resolver(stmt, scope, state);
   return true;
+}
+
+/** Report target errors first, then check every dimension even if the target is missing. */
+function resolveTargetDimensions(
+  stmt: Extract<Statement, { kind: 'shell' | 'thread' }>,
+  scope: Scope,
+  state: State,
+): void {
+  requireTargetObject(stmt.target, scope, state, stmt.span, stmt.kind);
+  if (stmt.kind === 'shell') return resolveExpr(stmt.thickness, scope, state);
+  resolveExpr(stmt.diameter, scope, state);
+  resolveExpr(stmt.pitch, scope, state);
+  if (stmt.length) resolveExpr(stmt.length, scope, state);
+  if (stmt.angle) resolveExpr(stmt.angle, scope, state);
 }
