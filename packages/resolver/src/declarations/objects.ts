@@ -1,4 +1,9 @@
-import type { AnonymousObjDecl, ObjDecl, ObjectOperation } from '@bushscad/ir';
+import type {
+  AnonymousObjDecl,
+  ObjDecl,
+  ObjectOperation,
+  RefObjDecl,
+} from '@bushscad/ir';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
 import { resolveExpr } from '../references/expressions.js';
@@ -7,8 +12,13 @@ import { resolveObjOperation } from './object-operation-resolvers.js';
 import { recordSelectorAlias } from '../references/selector-aliases.js';
 
 /** The operation publishes its profile before anchors can select its edges. */
-export function resolveObj(stmt: ObjDecl, scope: Scope, state: State): void {
-  resolveObjOperation(stmt, scope, state, resolveObj);
+export function resolveObj(
+  stmt: ObjDecl | RefObjDecl,
+  scope: Scope,
+  state: State,
+): void {
+  resolveObjOperation(stmt.operation, scope, state, stmt.name);
+  if (stmt.kind === 'refObj') return;
   for (const anchor of stmt.anchors) {
     resolveFromRef(anchor.point, scope, state, anchor.span, resolveExpr);
     recordSelectorAlias(anchor.name, anchor.point, scope, state);
@@ -34,18 +44,7 @@ export function resolveInlineObjectOperation(
   state: State,
 ): void {
   state.objectProfiles.delete(profileName);
-  resolveObjOperation(
-    {
-      kind: 'obj',
-      name: profileName,
-      operation,
-      anchors: [],
-      span: operation.span,
-    },
-    scope,
-    state,
-    resolveObj,
-  );
+  resolveObjOperation(operation, scope, state, profileName);
 }
 
 /** A source location with a NUL prefix cannot collide with an authored name. */

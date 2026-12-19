@@ -148,8 +148,9 @@ function resolveLocalDeclaration(
       return resolveBodyOperation(stmt, scope, state);
   }
 }
-/** Reusable objects have no local anchors. Adapt them here so all object
- * forms share the same operation validation and diagnostic spans. */
+
+/** Calls need callee validation. Direct and reusable objects already carry
+ * the operation and differ only in which anchors they publish. */
 function resolveBodyOperation(
   stmt: ComponentStatement,
   scope: Scope,
@@ -157,23 +158,12 @@ function resolveBodyOperation(
 ): void {
   switch (stmt.kind) {
     case 'obj':
+    case 'refObj':
       return resolveObj(stmt, scope, state);
     case 'anonymousObj':
       return resolveAnonymousObj(stmt, scope, state);
     case 'objCall':
     case 'callStmt':
       return resolveCall(stmt, scope, state);
-    case 'refObj':
-      return resolveObj(
-        {
-          kind: 'obj',
-          name: stmt.name,
-          operation: stmt.operation,
-          anchors: [],
-          span: stmt.span,
-        },
-        scope,
-        state,
-      );
   }
 }

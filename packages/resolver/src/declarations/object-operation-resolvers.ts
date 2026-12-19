@@ -1,58 +1,68 @@
-/** Dispatches object declarations to operation-specific resolvers. */
-import type { ObjDecl } from '@bushscad/ir';
+import type { ObjectOperation, SolidCutOp } from '@bushscad/ir';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
-import type { ObjOperationResolver, ObjResolver } from './objects/types.js';
-import { resolveExtrudeObj } from './objects/extrude/resolve-extrude.js';
-import { resolveCutObj } from './objects/cut/resolve-cut.js';
-import { resolveSolidCutObj } from './objects/solid-cut/resolve-solid-cut.js';
-import { resolveRevolveObj } from './objects/revolve/resolve-revolve.js';
-import { resolveRadialObj } from './objects/radial/resolve-radial.js';
-import { resolveHoleObj } from './objects/hole/resolve-hole.js';
-import { resolveHeatsetInsert } from './objects/heatset-insert/resolve-heatset-insert.js';
-import { resolveLoftObj } from './objects/loft/resolve-loft.js';
-import { resolveSweepObj } from './objects/sweep/resolve-sweep.js';
-import { resolveSweepCutObj } from './objects/sweep-cut/resolve-sweep-cut.js';
-import { resolveThickenObj } from './objects/thicken/resolve-thicken.js';
-import { resolveSolidPrimitiveOp } from './objects/solid-primitive/resolve-solid-primitive.js';
+import { resolveSurfaceInput } from '../geometry/surface.js';
+import { resolveExpr } from '../references/expressions.js';
+import { resolveObjectInput } from '../references/operand-inputs.js';
+import { resolveFromRef } from '../references/refs.js';
+import {
+  resolveExtrusion,
+  resolveHardware,
+  resolveSweep,
+} from './objects/depth-operations.js';
+import { resolveLoft, resolveRevolve } from './objects/profile-operations.js';
+import { resolveRadial } from './objects/radial.js';
 
-const OBJ_OPERATION_RESOLVERS: Partial<
-  Record<ObjDecl['operation']['kind'], ObjOperationResolver>
-> = {
-  extrude: resolveExtrudeObj,
-  cut: resolveCutObj,
-  solid_cut: resolveSolidCutObj,
-  revolve: resolveRevolveObj,
-  radial_extrude: resolveRadialObj,
-  radial_cut: resolveRadialObj,
-  hole: resolveHoleObj,
-  heatset_insert: resolveHeatsetInsert,
-  loft: resolveLoftObj,
-  sweep: resolveSweepObj,
-  sweep_cut: resolveSweepCutObj,
-  thicken: resolveThickenObj,
-  solidPrimitive: (stmt, scope, state) =>
-    resolveSolidPrimitiveOp(
-      stmt.operation as Extract<
-        ObjDecl['operation'],
-        { kind: 'solidPrimitive' }
-      >,
-      scope,
-      state,
-    ),
+type OperationHandlers = {
+  [K in ObjectOperation['kind']]: (
+    op: Extract<ObjectOperation, { kind: K }>,
+    scope: Scope,
+    state: State,
+    profileName: string,
+  ) => void;
 };
 
-/** Resolves the operation payload inside an object declaration. */
-export function resolveObjOperation(
-  stmt: ObjDecl,
+const handlers: OperationHandlers = {
+  extrude: resolveExtrusion,
+  cut: resolveExtrusion,
+  solid_cut: resolveSolidCut,
+  revolve: resolveRevolve,
+  radial_extrude: resolveRadial,
+  radial_cut: resolveRadial,
+  hole: resolveHardware,
+  heatset_insert: resolveHardware,
+  loft: resolveLoft,
+  sweep: resolveSweep,
+  sweep_cut: resolveSweep,
+  thicken: (op, scope, state) => {
+    resolveSurfaceInput(op.surface, scope, state, 'thicken');
+    resolveExpr(op.thickness, scope, state);
+  },
+  solidPrimitive: (op, scope, state) => {
+    for (const arg of op.args) resolveExpr(arg.value, scope, state);
+    if (op.placement)
+      resolveFromRef(op.placement, scope, state, op.span, resolveExpr);
+  },
+};
+
+/** Inline tools, named objects and reference declarations all validate the
+ * same operation payload. Only the caller owns the object name and anchors. */
+export function resolveObjOperation<K extends ObjectOperation['kind']>(
+  op: Extract<ObjectOperation, { kind: K }>,
   scope: Scope,
   state: State,
-  resolveObj: ObjResolver,
+  profileName: string,
 ): void {
-  OBJ_OPERATION_RESOLVERS[stmt.operation.kind]?.(
-    stmt,
-    scope,
-    state,
-    resolveObj,
-  );
+  const kind: K = op.kind;
+  handlers[kind]?.(op, scope, state, profileName);
+}
+
+/** Inline tools keep their private profile name and validate before the cut's placement. */
+function resolveSolidCut(op: SolidCutOp, scope: Scope, state: State): void {
+  if (op.tool.kind === 'object') {
+    resolveObjectInput(op.tool.object, scope, state, 'solid cut');
+  } else {
+    resolveObjOperation(op.tool.operation, scope, state, '__solid_cut_tool__');
+  }
+  resolveFromRef(op.from, scope, state, op.span, resolveExpr);
 }

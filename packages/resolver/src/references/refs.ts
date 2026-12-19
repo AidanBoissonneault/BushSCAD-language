@@ -1,4 +1,9 @@
-import type { ASTSourceSpan, PosRef, RepeatableSpatialRef } from '@bushscad/ir';
+import type {
+  ASTSourceSpan,
+  PosRef,
+  RepeatableSpatialRef,
+  SpatialRef,
+} from '@bushscad/ir';
 import { placementTargets } from './selector-targets.js';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
@@ -33,7 +38,8 @@ export function resolvePosRef(
   if (ref.offset) resolveExpr(ref.offset, scope, state);
 }
 
-/** Each placement target is a separate operation with independent diagnostics. */
+/** Each placement target has independent diagnostics. Return the same
+ * targets for callers that also check placement-specific constraints. */
 export function resolveFromRef(
   ref: RepeatableSpatialRef,
   scope: Scope,
@@ -41,12 +47,14 @@ export function resolveFromRef(
   span: ASTSourceSpan,
   resolveExpr: ResolveExprFn,
   consumer: SelectorConsumer = 'placement',
-): void {
-  for (const concrete of placementTargets(ref)) {
+): readonly SpatialRef[] {
+  const targets = placementTargets(ref);
+  for (const concrete of targets) {
     if (concrete.kind === 'faceRef') {
       resolveFaceRef(concrete, scope, state, span, resolveExpr, consumer);
     } else {
       resolvePosRef(concrete, scope, state, resolveExpr, consumer);
     }
   }
+  return targets;
 }

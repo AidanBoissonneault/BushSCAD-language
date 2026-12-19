@@ -1,14 +1,27 @@
-/**
- * @author Aidan Boissonneault
- * @file wrap-placement.test.ts
- * @purpose Tests wrap placement behavior in the geometry in resolver package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { resolveErrors } from '../core/test-support.js';
 
 describe('curved wrap placement syntax', () => {
+  it('checks the profile, depth and placement before the wrap restriction', () => {
+    expect(
+      resolveErrors('obj test = extrude(sk,dep,@absent.top(wrap));'),
+    ).toEqual([
+      "Undefined sketch 'sk' in extrude",
+      "Undefined variable 'dep'",
+      "Undefined reference 'absent'",
+      'wrap:true requires a .curved face target',
+    ]);
+  });
+
+  it('reports one wrap restriction for a group of invalid targets', () => {
+    expect(
+      resolveErrors(`
+obj thing = cube(1);
+obj rib = extrude(rect(2,2),2,@thing.[top,bottom](wrap));
+`),
+    ).toEqual(['wrap:true requires a .curved face target']);
+  });
+
   it('resolves wrap on curved face placements', () => {
     expect(
       resolveErrors(`

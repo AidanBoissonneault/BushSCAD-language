@@ -3,7 +3,6 @@ import { resolveCall } from './calls.js';
 import {
   resolveTopAnchor,
   resolveTopRefPart,
-  resolveTopRefObj,
 } from './references/resolve-top-level-references.js';
 import { resolveDrawing } from './drawing/resolve-drawing.js';
 import { resolveTopPart } from './part/resolve-top-part.js';
@@ -36,7 +35,7 @@ const HANDLERS: Handlers = {
   place: resolvePlaceStatement,
   anchor: resolveTopAnchor,
   refPart: resolveTopRefPart,
-  refObj: resolveTopRefObj,
+  refObj: resolveObj,
   drawing: resolveDrawing,
   part: resolveTopPart,
   fn: resolveFn,

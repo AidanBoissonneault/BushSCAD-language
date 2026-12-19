@@ -24,6 +24,16 @@ fillet(@later.west.edges,1);
     },
   );
 
+  it('checks inline tools before the enclosing cut placement', () => {
+    expect(
+      resolveErrors('obj test = cut(extrude(sk,dep), @absent.top);'),
+    ).toEqual([
+      "Undefined sketch 'sk' in extrude",
+      "Undefined variable 'dep'",
+      "Undefined reference 'absent'",
+    ]);
+  });
+
   it('resolves inline operations in modifiers and placements', () => {
     resolveOk(`
 part pin { cube(1); }
