@@ -1,15 +1,15 @@
-/**
- * @author Aidan Boissonneault
- * @file sketch-primitives.test.ts
- * @purpose Tests sketch primitives behavior in the core in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { ExportDecl, FontImportDecl, SketchDecl } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { parseOk } from '../../fixtures/parse.js';
 
 describe('parser — sketch primitives', () => {
+  it('reserves a later labeled inset before binding positional values', () => {
+    expect(
+      parseOk('sketch lid = rect inset(2,x:3);').statements[0],
+    ).toMatchObject({
+      primitive: { kind: 'inset', x: { value: 3 }, y: { value: 2 } },
+    });
+  });
   it('parses rect', () => {
     const ast = parseOk('sketch base = rect(60, 40);');
     const s = ast.statements[0] as SketchDecl;

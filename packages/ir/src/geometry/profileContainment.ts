@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file profileContainment.ts
- * @purpose Provides profile containment behavior for the geometry in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { IRArcSegment, IRProfileSegment } from '../sketch/sketchIr.js';
 import {
   ellipseRayCrossings,
@@ -14,11 +7,7 @@ import {
 const EPS = 1e-7;
 const TAU = Math.PI * 2;
 
-/**
- * Tests whether a point lies inside or on a closed profile loop.
- * Closed-body declarations must use the exact line and arc geometry. A sampled
- * polygon can misclassify points close to curved edges and select another body.
- */
+/** Sampled polygons can misclassify points near curved edges and select the wrong body. */
 export function pointInProfileSegments(
   point: readonly [number, number],
   segments: readonly IRProfileSegment[],
@@ -26,11 +15,7 @@ export function pointInProfileSegments(
   return pointInDrawableSegments(point, segments, true);
 }
 
-/**
- * Tests whether a point is strictly inside a closed profile loop.
- * Closed-body point declarations should not accidentally select an adjacent
- * region when the generated point falls on a shared edge or sampled boundary.
- */
+/** Shared boundaries must not select either adjacent region for an interior probe. */
 export function pointStrictlyInProfileSegments(
   point: readonly [number, number],
   segments: readonly IRProfileSegment[],
@@ -38,32 +23,16 @@ export function pointStrictlyInProfileSegments(
   return pointInDrawableSegments(point, segments, false);
 }
 
-/**
- * Creates point geometry from the supplied coordinates.
- */
+/** Boundary policy takes precedence over crossing parity, even on the last segment. */
 function pointInDrawableSegments(
   point: readonly [number, number],
   segments: readonly IRProfileSegment[],
   includeBoundary: boolean,
 ): boolean {
-  const drawable = segments.filter((segment) => !segment.construction);
-  const onBoundary = drawable.some((segment) =>
-    pointOnProfileSegment(point, segment),
-  );
-  if (onBoundary) return includeBoundary;
-
-  return pointHasOddRayCrossings(point, drawable);
-}
-
-/**
- * Creates point geometry from the supplied coordinates.
- */
-function pointHasOddRayCrossings(
-  point: readonly [number, number],
-  segments: readonly IRProfileSegment[],
-): boolean {
   let crossings = 0;
   for (const segment of segments) {
+    if (segment.construction) continue;
+    if (pointOnProfileSegment(point, segment)) return includeBoundary;
     if (segment.kind === 'line') {
       crossings += lineRayCrossings(point, segment.from, segment.to);
     } else if (segment.kind === 'arc') {
@@ -75,7 +44,7 @@ function pointHasOddRayCrossings(
   return crossings % 2 === 1;
 }
 
-/** Returns the center implied by a radius arc's endpoints and direction. */
+/** The direction chooses which side of the chord contains the center. */
 export function profileArcCenter(segment: IRArcSegment): [number, number] {
   const [fromX, fromY] = segment.from;
   const [toX, toY] = segment.to;
@@ -92,7 +61,7 @@ export function profileArcCenter(segment: IRArcSegment): [number, number] {
   ];
 }
 
-/** Tests exact line/conic membership with an optional modeling tolerance. */
+/** Containment and boundary picking must use the same tolerance on each curve. */
 export function pointOnProfileSegment(
   point: readonly [number, number],
   segment: IRProfileSegment,
@@ -106,9 +75,7 @@ export function pointOnProfileSegment(
     : pointOnEllipseSegment(point, segment, tolerance);
 }
 
-/**
- * Creates point geometry from the supplied coordinates.
- */
+/** Reject points outside the padded segment bounds before computing the scaled cross product. */
 function pointOnLineSegment(
   point: readonly [number, number],
   from: readonly [number, number],
@@ -117,21 +84,20 @@ function pointOnLineSegment(
 ): boolean {
   const [pointX, pointY] = point;
   const [fromX, fromY] = from;
-  const delta: [number, number] = [to[0] - fromX, to[1] - fromY];
-  const cross = (pointX - fromX) * delta[1] - (pointY - fromY) * delta[0];
-  const scale = Math.max(1, Math.hypot(...delta));
-  if (Math.abs(cross) > tolerance * scale) return false;
-  return (
+  if (!(
     pointX >= Math.min(fromX, to[0]) - tolerance &&
     pointX <= Math.max(fromX, to[0]) + tolerance &&
     pointY >= Math.min(fromY, to[1]) - tolerance &&
     pointY <= Math.max(fromY, to[1]) + tolerance
-  );
+  ))
+    return false;
+  const dx = to[0] - fromX;
+  const dy = to[1] - fromY;
+  const cross = (pointX - fromX) * dy - (pointY - fromY) * dx;
+  const scale = Math.max(1, Math.hypot(dx, dy));
+  return !(Math.abs(cross) > tolerance * scale);
 }
 
-/**
- * Creates point geometry from the supplied coordinates.
- */
 function pointOnArc(
   point: readonly [number, number],
   segment: IRArcSegment,
@@ -148,9 +114,7 @@ function pointOnArc(
   return arcParameter(segment, center, angle, false, tolerance) !== null;
 }
 
-/**
- * Creates line geometry from the supplied endpoints.
- */
+/** Half-open intervals prevent a shared vertex from contributing twice. */
 function lineRayCrossings(
   point: readonly [number, number],
   from: readonly [number, number],
@@ -162,9 +126,7 @@ function lineRayCrossings(
   return x > point[0] ? 1 : 0;
 }
 
-/**
- * Creates an arc from its center, radius, and angular limits.
- */
+/** Tangencies do not change inside-outside parity. */
 function arcRayCrossings(
   point: readonly [number, number],
   segment: IRArcSegment,
@@ -185,9 +147,7 @@ function arcRayCrossings(
   }, 0);
 }
 
-/**
- * Creates an arc from its center, radius, and angular limits.
- */
+/** Ray crossings exclude the terminal endpoint while boundary tests include it. */
 function arcParameter(
   segment: IRArcSegment,
   center: readonly [number, number],
@@ -208,9 +168,6 @@ function arcParameter(
   return parameter;
 }
 
-/**
- * Handles directed angle in the geometry flow.
- */
 function directedAngle(angle: number, clockwise: boolean): number {
   let normalized = ((angle % TAU) + TAU) % TAU;
   if (normalized <= EPS || TAU - normalized <= EPS) normalized = 0;

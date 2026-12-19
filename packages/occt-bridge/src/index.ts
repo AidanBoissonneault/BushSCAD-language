@@ -16,3 +16,7 @@ export type {
   OcctBuildOptions,
   PrepareComponentResult,
 } from './bridge/occt-bridge.js';
+export type {
+  SolidComparison,
+  PreparedComparisonRevision,
+} from './operations/compare-solids.js';

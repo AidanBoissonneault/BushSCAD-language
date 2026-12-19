@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file surface-modeling.test.ts
- * @purpose Tests surface modeling behavior in the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { evalOk, opsOfKind } from './test-support.js';
 

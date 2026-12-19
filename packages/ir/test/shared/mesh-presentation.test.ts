@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file mesh-presentation.test.ts
- * @purpose Tests mesh presentation behavior in the shared in IR package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { meshPresentationMetadata } from '../../src/index.js';
 

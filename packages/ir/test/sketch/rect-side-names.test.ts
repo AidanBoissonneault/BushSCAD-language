@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file rect-side-names.test.ts
- * @purpose Tests rect side names behavior in the sketch in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { IRRectPrimitive, RectSide } from '../../src/index.js';
 import { sketchPreviewPrimitiveBounds } from '../../src/index.js';
 import { describe, expect, it } from 'vitest';

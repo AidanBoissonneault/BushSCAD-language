@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file if-else-pruning.test.ts
- * @purpose Tests if else pruning behavior in the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type { IRChamfer, IRFillet } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { evalOk, opsOfKind } from './test-support.js';

@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file list-loop-point-tuples.test.ts
- * @purpose Tests list loop point tuples behavior in the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type { IRCut } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { evalErrorMessages, evalOk, opsOfKind } from './test-support.js';

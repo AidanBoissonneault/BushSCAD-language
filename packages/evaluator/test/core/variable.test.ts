@@ -1,14 +1,8 @@
-/**
- * @author Aidan Boissonneault
- * @file variable.test.ts
- * @purpose Tests variable behavior in the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type { IRSketch } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import {
   evalErrorMessages,
+  evalErrors,
   evalOk,
   resolveErrorMessages,
 } from './test-support.js';
@@ -39,6 +33,19 @@ part p {
 `);
     const sk = program.ops[0] as IRSketch;
     expect((sk.primitive as { height: number }).height).toBe(20);
+  });
+
+  it('recognizes overrides in untaken branches and reports unknown keys in request order', () => {
+    const errors = evalErrors(
+      'part p { if false { env unused fallback 2; } }',
+      { env: { zebra: 1, unused: 3, alpha: 4 } },
+    );
+    expect(errors).toEqual(
+      ['zebra', 'alpha'].map((name) => ({
+        message: `Unknown env override '${name}'`,
+        span: { file: 'test.bscd', line: 1, col: 1 },
+      })),
+    );
   });
 
   it('env fallback used', () => {

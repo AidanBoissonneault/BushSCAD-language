@@ -1,24 +1,14 @@
-/**
- * @author Aidan Boissonneault
- * @file timeline-steps.ts
- * @purpose Provides timeline steps behavior for the metadata in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { IROp, IRProgram, SourceSpan } from '../shared/ir.js';
 import {
   TIMELINE_FA_ICON,
   timelineSpanKey,
+  timelineOperationName,
   type EditableTimelineParam,
   type TimelineIcon,
   type TimelineStep,
   type TimelineStepKind,
 } from './timeline-types.js';
 
-/**
- * State for step build, including steps, id counter, pending sketch idx, pending sketch name,
- * and current part name.
- */
 type StepBuildState = {
   steps: TimelineStep[];
   idCounter: number;
@@ -27,7 +17,7 @@ type StepBuildState = {
   currentPartName: string | null;
 };
 
-/** Builds stable UI timeline steps from canonical IR operations. */
+/** Retain operation indices so UI edits and rollback address the original program. */
 export function buildTimelineSteps(ir: IRProgram): TimelineStep[] {
   const state: StepBuildState = {
     steps: [],
@@ -40,9 +30,7 @@ export function buildTimelineSteps(ir: IRProgram): TimelineStep[] {
   return state.steps;
 }
 
-/**
- * Adds timeline op step to its owning collection.
- */
+/** A sketch stays pending until the feature that consumes it supplies the timeline row. */
 function addTimelineOpStep(
   state: StepBuildState,
   op: IROp,
@@ -56,9 +44,6 @@ function addTimelineOpStep(
   else if (isDetailOp(op)) addDetailStep(state, op, index);
 }
 
-/**
- * Adds part step to its owning collection.
- */
 function addPartStep(
   state: StepBuildState,
   op: Extract<IROp, { kind: 'part' }>,
@@ -76,13 +61,10 @@ function addPartStep(
     [],
     [],
   );
-  step.partName = op.name;
   state.steps.push(step);
 }
 
-/**
- * Adds feature step to its owning collection.
- */
+/** A paired sketch must roll back with its feature and cannot be reused by the next row. */
 function addFeatureStep(
   state: StepBuildState,
   op: FeatureOp,
@@ -107,9 +89,6 @@ function addFeatureStep(
   state.pendingSketchName = '';
 }
 
-/**
- * Adds detail step to its owning collection.
- */
 function addDetailStep(
   state: StepBuildState,
   op: DetailOp,
@@ -119,7 +98,7 @@ function addDetailStep(
     makeStep(
       state,
       'detail',
-      detailLabel(op),
+      timelineOperationName(op.kind),
       op.kind,
       [index],
       index,
@@ -130,9 +109,7 @@ function addDetailStep(
   );
 }
 
-/**
- * Constructs step from the supplied values.
- */
+/** Step IDs follow source order even when adjacent rows later collapse. */
 function makeStep(
   state: StepBuildState,
   kind: TimelineStepKind,
@@ -163,107 +140,45 @@ function makeStep(
   };
 }
 
-/**
- * Selected members of IROp used for feature op.
- */
-type FeatureOp = Extract<
-  IROp,
-  {
-    kind:
-      | 'extrude'
-      | 'cut'
-      | 'solid_cut'
-      | 'solidPrimitive'
-      | 'revolve'
-      | 'radial_extrude'
-      | 'radial_cut'
-      | 'loft';
-  }
->;
+const featureKinds = [
+  'extrude',
+  'cut',
+  'solid_cut',
+  'solidPrimitive',
+  'revolve',
+  'radial_extrude',
+  'radial_cut',
+  'loft',
+] as const;
 
-/**
- * Returns whether the input meets the `feature op` condition.
- */
+type FeatureOp = Extract<IROp, { kind: (typeof featureKinds)[number] }>;
+
 function isFeatureOp(op: IROp): op is FeatureOp {
-  return [
-    'extrude',
-    'cut',
-    'solid_cut',
-    'solidPrimitive',
-    'revolve',
-    'radial_extrude',
-    'radial_cut',
-    'loft',
-  ].includes(op.kind);
+  return (featureKinds as readonly string[]).includes(op.kind);
 }
 
-/**
- * Returns the display label for feature.
- */
 function featureLabel(op: FeatureOp, sketchName: string): string {
-  switch (op.kind) {
-    case 'loft':
-      return 'Loft';
-    case 'revolve':
-      return `Revolve ${sketchName}`;
-    case 'radial_extrude':
-      return `Radial extrude ${sketchName}`;
-    case 'radial_cut':
-      return `Radial cut ${sketchName}`;
-    case 'cut':
-    case 'solid_cut':
-      return `Cut ${sketchName}`;
-    case 'solidPrimitive':
-      return `Primitive ${op.objName}`;
-    default:
-      return `Extrude ${sketchName}`;
-  }
+  if (op.kind === 'loft') return 'Loft';
+  if (op.kind === 'solidPrimitive') return `Primitive ${op.objName}`;
+  return `${timelineOperationName(featureIcon(op))} ${sketchName}`;
 }
 
-/**
- * Handles feature icon in the metadata flow.
- */
 function featureIcon(op: FeatureOp): TimelineIcon {
   if (op.kind === 'solid_cut') return 'cut';
   if (op.kind === 'solidPrimitive') return 'extrude';
   return op.kind;
 }
 
-/**
- * The fillet variant of IROp, used for detail op.
- */
 type DetailOp = Extract<
   IROp,
   { kind: 'fillet' | 'chamfer' | 'shell' | 'draft' | 'rotate' }
 >;
 
-/**
- * Returns whether the input meets the `detail op` condition.
- */
 function isDetailOp(op: IROp): op is DetailOp {
   return ['fillet', 'chamfer', 'shell', 'draft', 'rotate'].includes(op.kind);
 }
 
-/**
- * Returns the display label for detail.
- */
-function detailLabel(op: DetailOp): string {
-  return operationLabel(op.kind);
-}
-
-/**
- * Dispatches the operation to its matching action handler.
- */
-function operationLabel(kind: string): string {
-  return kind
-    .split('_')
-    .map((word) => word[0]?.toUpperCase() + word.slice(1))
-    .join(' ');
-}
-
-/**
- * Handles editable params for in the metadata flow.
- */
+/** Only literal spans can be replaced without rewriting an expression. */
 function editableParamsFor(op: IROp): EditableTimelineParam[] {
   const spans = (
     op as { paramSpans?: Record<string, { span: SourceSpan; literal: string }> }
@@ -274,14 +189,7 @@ function editableParamsFor(op: IROp): EditableTimelineParam[] {
 }
 
 const OBJECT_NAME_OPS = new Set<IROp['kind']>([
-  'extrude',
-  'cut',
-  'solid_cut',
-  'solidPrimitive',
-  'revolve',
-  'radial_extrude',
-  'radial_cut',
-  'loft',
+  ...featureKinds,
   'sweep',
   'sweep_cut',
   'shell',
@@ -298,7 +206,7 @@ const TARGET_OPS = new Set<IROp['kind']>([
   'thread',
 ]);
 
-/** Lists model objects a timeline operation creates or modifies. */
+/** Reordering must account for the object behind a face selector as well as named outputs. */
 export function timelineObjectsTouchedBy(op: IROp): string[] {
   if (OBJECT_NAME_OPS.has(op.kind))
     return [(op as Extract<IROp, { objName: string }>).objName];

@@ -1,11 +1,9 @@
-/**
- * @author Aidan Boissonneault
- * @file atomic-region-arrangement.test.ts
- * @purpose Tests exact conic intersections used by atomic profile arrangement.
- * @last-edited November 3, 2026
- */
-
-import type { IREllipseSegment, IRLineSegment } from '../../src/index.js';
+import {
+  detectAtomicRegions,
+  detectProfileLoops,
+  sampleCellsForRegion,
+} from '../../src/index.js';
+import { ellipse, line } from '../fixtures/conicSegments.js';
 import type { IRProfileLoop } from '../../src/geometry/profileRegions.js';
 import { exactConicIntersections } from '../../src/geometry/atomic-region-arrangement.js';
 import { describe, expect, it } from 'vitest';
@@ -31,40 +29,12 @@ describe('exact profile loop intersections', () => {
 
   it('omits coincident conics that have no discrete crossing points', () => {
     const circle = ellipse([0, 0], 10, 5);
-    expect(exactConicIntersections(loop([circle]), loop([{ ...circle }]))).toEqual(
-      [],
-    );
+    expect(
+      exactConicIntersections(loop([circle]), loop([{ ...circle }])),
+    ).toEqual([]);
   });
 });
 
-/** Creates an ellipse segment for exact-intersection tests. */
-function ellipse(
-  center: [number, number],
-  radiusX: number,
-  radiusY: number,
-): IREllipseSegment {
-  const seam: [number, number] = [center[0] + radiusX, center[1]];
-  return {
-    kind: 'ellipse',
-    name: 'ellipse',
-    center,
-    radiusX,
-    radiusY,
-    from: seam,
-    to: seam,
-    startAngle: 0,
-    endAngle: Math.PI * 2,
-    clockwise: false,
-    full: true,
-  };
-}
-
-/** Creates a line segment for exact-intersection tests. */
-function line(from: [number, number], to: [number, number]): IRLineSegment {
-  return { kind: 'line', name: 'line', from, to };
-}
-
-/** Creates a profile loop from the segments under test. */
 function loop(segments: IRProfileLoop['segments']): IRProfileLoop {
   return {
     id: 'loop',
@@ -74,3 +44,25 @@ function loop(segments: IRProfileLoop['segments']): IRProfileLoop {
     area: 0,
   };
 }
+
+it('keeps body names and cell ownership stable across overlapping boxes', () => {
+  const box = (x: number) => [
+    line([x, 0], [x + 4, 0]),
+    line([x + 4, 0], [x + 4, 4]),
+    line([x + 4, 4], [x, 4]),
+    line([x, 4], [x, 0]),
+  ];
+  const loops = detectProfileLoops([...box(0), ...box(2)]);
+  const regions = detectAtomicRegions(loops);
+  expect(
+    regions.map((r) => [r.id, r.includeLoopIds, r.samplePoint, r.area]),
+  ).toEqual([
+    ['body_1', ['body_1'], [1, 2], 8],
+    ['body_2', ['body_1', 'body_2'], [3, 2], 8],
+    ['body_3', ['body_2'], [5, 2], 8],
+  ]);
+  for (const region of regions)
+    expect(region.sampleCells).toEqual(
+      sampleCellsForRegion(loops, region.includeLoopIds),
+    );
+});

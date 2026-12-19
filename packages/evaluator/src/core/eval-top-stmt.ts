@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file eval-top-stmt.ts
- * @purpose Evaluates top stmt for the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type {
   DrawingOutputIR,
   IRPartBoundary,
@@ -14,12 +7,7 @@ import type { Deferred, EvalCtx } from './eval-types.js';
 import { addError, childCtx, toSpan } from './eval-context.js';
 import { evalEnvDecl, evalNum } from '../expressions/eval-expressions.js';
 import { declareAnchorAlias } from '../references/eval-anchor-aliases.js';
-import {
-  evalBodyStatements,
-  emitSketchOp,
-  evalComponentBody,
-  evalFunction,
-} from '../statements/eval-statements.js';
+import { emitSketchOp } from '../geometry/eval-op-emission.js';
 import { bodyUsesThis } from '../statements/eval-body-this.js';
 import { bodyRequiresParentContext } from '../statements/eval-body-parent-context.js';
 import { collectBodyObjectNames } from '../statements/eval-body-object-names.js';
@@ -27,6 +15,9 @@ import { functionCallNameSpan } from '../statements/call/function-call-name-span
 import { evaluatePartMetadata } from '../metadata/eval-metadata.js';
 import {
   evalAssertStmt,
+  evalComponentBody,
+  evalFunction,
+  evalBodyStatements,
   evalBodyStmt,
   evalSharedStmt,
 } from '../statements/eval-body-stmts.js';
@@ -36,17 +27,11 @@ import { evalJointDecl } from '../objects/eval-joint.js';
 import { evalDrawingDecl } from '../drawing/eval-drawing.js';
 import { evalVarValue } from '../references/eval-selector-vars.js';
 
-/**
- * State for eval top, including drawings and deferred.
- */
 type EvalTopState = {
   drawings?: DrawingOutputIR[];
   deferred: Deferred;
 };
 
-/**
- * Defines the `TopHandler` callback contract used by the core layer.
- */
 type TopHandler<K extends TopLevelStatement['kind']> = (
   stmt: Extract<TopLevelStatement, { kind: K }>,
   ctx: EvalCtx,
@@ -88,7 +73,7 @@ const TOP_HANDLERS: {
   export: evalExportedTopStatement,
 };
 
-/** Evaluates a top-level statement and mutates the active evaluation context. */
+/** Shared operations must emit the same IR at file scope and inside a component. */
 export function evalTopStmt(
   stmt: TopLevelStatement,
   ctx: EvalCtx,
@@ -99,9 +84,7 @@ export function evalTopStmt(
   TOP_HANDLERS[stmt.kind]?.(stmt as never, ctx, { drawings, deferred });
 }
 
-/**
- * Evaluates font import with the current evaluation context.
- */
+/** Font references need the resolved source and the kernel's virtual path. */
 function evalFontImport(
   stmt: Extract<TopLevelStatement, { kind: 'fontImport' }>,
   ctx: EvalCtx,
@@ -114,9 +97,7 @@ function evalFontImport(
   });
 }
 
-/**
- * Evaluates shape import with the current evaluation context.
- */
+/** Imported shapes can serve as both placement targets and reusable references. */
 function evalShapeImport(
   stmt: Extract<TopLevelStatement, { kind: 'shapeImport' }>,
   ctx: EvalCtx,
@@ -135,9 +116,7 @@ function evalShapeImport(
   });
 }
 
-/**
- * Evaluates heal with the current evaluation context.
- */
+/** Healing must target the emitted name when a declaration has been remapped. */
 function evalHeal(
   stmt: Extract<TopLevelStatement, { kind: 'heal' }>,
   ctx: EvalCtx,
@@ -152,9 +131,7 @@ function evalHeal(
   });
 }
 
-/**
- * Evaluates defeature with the current evaluation context.
- */
+/** Thresholds are evaluated in the caller's units before the kernel sees them. */
 function evalDefeature(
   stmt: Extract<TopLevelStatement, { kind: 'defeature' }>,
   ctx: EvalCtx,
@@ -170,9 +147,7 @@ function evalDefeature(
   });
 }
 
-/**
- * Evaluates imported top statements with the current evaluation context.
- */
+/** Imports share the caller's drawing and deferred queues to preserve source order. */
 function evalImportedTopStatements(
   stmt: Extract<TopLevelStatement, { kind: 'import' }>,
   ctx: EvalCtx,
@@ -183,14 +158,7 @@ function evalImportedTopStatements(
   }
 }
 
-/**
- * Evaluates a public declaration without changing its ordinary runtime effect.
- *
- * Why:
- * `export` controls cross-file availability. Geometry declarations must still
- * emit visible output; authors use `ref` when declaration-site geometry should
- * remain hidden.
- */
+/** Export controls visibility across files. Public parts still emit at their declaration site. */
 function evalExportedTopStatement(
   stmt: Extract<TopLevelStatement, { kind: 'export' }>,
   ctx: EvalCtx,
@@ -208,14 +176,11 @@ function evalExportedTopStatement(
   evalTopStmt(stmt.statement, ctx, state.drawings, state.deferred);
 }
 
-/**
- * Returns the shape data required by the current operation.
- */
 function shapeImportFormat(path: string): 'step' | 'stl' {
   return path.toLowerCase().endsWith('.stl') ? 'stl' : 'step';
 }
 
-/** Evaluates a top-level `objCall` statement, lowering the function body to ops. */
+/** An assigned call exposes its first output under the caller's chosen name. */
 function evalTopObjCall(
   stmt: Extract<TopLevelStatement, { kind: 'objCall' }>,
   ctx: EvalCtx,
@@ -244,15 +209,14 @@ function evalTopObjCall(
   }
 }
 
-/** Evaluates a top-level `part` statement into a part boundary and body ops. */
+/** An exported part must stand alone. Only reusable references can wait for a parent face. */
 function evalPartStmt(
   stmt: Extract<TopLevelStatement, { kind: 'part' }>,
   ctx: EvalCtx,
   exported = false,
 ): void {
   const usesThis = bodyUsesThis(stmt.body);
-  const requiresPlacement = usesThis || bodyRequiresParentContext(stmt.body);
-  if (exported && requiresPlacement) {
+  if (exported && (usesThis || bodyRequiresParentContext(stmt.body))) {
     addError(
       ctx,
       `Exported part '${stmt.name}' requires placement context; use 'export ref ${stmt.name} { ... }' for hidden reusable geometry`,

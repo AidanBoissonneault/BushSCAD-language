@@ -1,14 +1,7 @@
-/**
- * @author Aidan Boissonneault
- * @file thread-command.test.ts
- * @purpose Tests thread command behavior in the core in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { ThreadDetail } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { parse } from '../../src/core/parser.js';
-import { part } from '../fixtures/part-selectors.js';
+import { bodyStmt, part } from '../fixtures/part-selectors.js';
 import { parseOk } from '../fixtures/parse.js';
 
 describe('thread command', () => {
@@ -139,16 +132,3 @@ part bolt {
     });
   });
 });
-/**
- * Builds the body data required by the current operation.
- */
-function bodyStmt<T>(
-  decl: { name: string; body: { statements: { kind: string }[] } },
-  kind: string,
-  index?: number,
-): T {
-  const matches = decl.body.statements.filter((stmt) => stmt.kind === kind);
-  const i = index ?? 0;
-  if (!matches[i]) throw new Error(`No ${kind}[${i}] in '${decl.name}'`);
-  return matches[i] as T;
-}

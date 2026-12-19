@@ -1,20 +1,14 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-assert.ts
- * @purpose Parses assert for the statements in parser package.
- * @last-edited October 6, 2026
- */
-
-import type { AssertStatement } from '@bushscad/ir';
+import type { ASTSourceSpan, AssertStatement } from '@bushscad/ir';
 import type { Parser } from '../core/parser.js';
-import { tryParseNamedCallArg } from '../expressions/parse-call-arguments.js';
+import {
+  claimCallArgument,
+  tryParseNamedCallArg,
+} from '../expressions/parse-call-arguments.js';
 
-/**
- * Parses assert from the supplied source into the statements representation.
- */
+/** Delay the missing-condition diagnostic until the statement terminator has been consumed. */
 export function parseAssert(p: Parser): AssertStatement {
   const start = p.peek().span;
-  p.advance(); // ASSERT
+  p.advance();
   p.expect('LPAREN', 'assert syntax is assert(condition)');
   const args = parseAssertCallArgs(p);
   p.expect('RPAREN');
@@ -28,9 +22,6 @@ export function parseAssert(p: Parser): AssertStatement {
   };
 }
 
-/**
- * Assert args, including condition, severity, and message.
- */
 type AssertArgs = {
   condition: AssertStatement['condition'] | null;
   severity: 'error' | 'warning';
@@ -38,12 +29,7 @@ type AssertArgs = {
   supplied: Set<'condition' | 'severity' | 'message'>;
 };
 
-/**
- * Parses call-style design assertions into the existing AssertStatement AST.
- * Assertions are expressions with optional reporting metadata, so named labels
- * make longer validation rules easier to scan while keeping concise positional
- * forms available.
- */
+/** Named and positional arguments share slots, including the two reserved by warning. */
 function parseAssertCallArgs(p: Parser): AssertArgs {
   const args: AssertArgs = {
     condition: null,
@@ -51,99 +37,39 @@ function parseAssertCallArgs(p: Parser): AssertArgs {
     message: null,
     supplied: new Set(),
   };
-  while (!p.check('RPAREN', 'EOF')) {
-    if (tryParseAssertNamedArg(p, args)) {
-      if (!p.eat('COMMA')) break;
-      continue;
+  const handlers = {
+    condition: (span: ASTSourceSpan) => read('condition', span),
+    severity: (span: ASTSourceSpan) => read('severity', span),
+    message: (span: ASTSourceSpan) => read('message', span),
+    warning: (span: ASTSourceSpan) => {
+      // A fresh warning message sets severity even if an earlier severity was diagnosed.
+      if (claimCallArgument(p, 'assert', 'severity', args.supplied, span))
+        args.severity = 'warning';
+      if (read('message', span)) args.severity = 'warning';
+    },
+  };
+  function read(
+    slot: 'condition' | 'severity' | 'message',
+    span: ASTSourceSpan,
+  ): boolean {
+    if (!claimCallArgument(p, 'assert', slot, args.supplied, span)) {
+      p.parseExpr();
+      return false;
     }
-    parseAssertPositionalArg(p, args);
+    if (slot === 'condition') args.condition = p.parseExpr();
+    else if (slot === 'severity') args.severity = parseAssertSeverity(p);
+    else args.message = p.expect('STRING').value;
+    return true;
+  }
+  while (!p.check('RPAREN', 'EOF')) {
+    if (!tryParseNamedCallArg(p, 'assert', handlers))
+      parseAssertPositionalArg(p, args);
     if (!p.eat('COMMA')) break;
   }
   return args;
 }
 
-/**
- * Attempts to parse assert named arg and reports whether it succeeds.
- */
-function tryParseAssertNamedArg(p: Parser, args: AssertArgs): boolean {
-  return tryParseNamedCallArg(p, 'assert', {
-    condition: (span) =>
-      assignAssertValue(
-        p,
-        args,
-        'condition',
-        span,
-        () => (args.condition = p.parseExpr()),
-      ),
-    severity: (span) =>
-      assignAssertValue(
-        p,
-        args,
-        'severity',
-        span,
-        () => (args.severity = parseAssertSeverity(p)),
-      ),
-    message: (span) =>
-      assignAssertValue(
-        p,
-        args,
-        'message',
-        span,
-        () => (args.message = p.expect('STRING').value),
-      ),
-    warning: (span) => parseWarningArg(p, args, span),
-  });
-}
-
-/** Applies one assertion slot and reports duplicate positional or named values. */
-function assignAssertValue(
-  p: Parser,
-  args: AssertArgs,
-  slot: 'condition' | 'severity' | 'message',
-  span: import('@bushscad/ir').ASTSourceSpan,
-  assign: () => void,
-): void {
-  if (args.supplied.has(slot)) {
-    p.addError(`assert() got duplicate argument '${slot}'`, span);
-    p.parseExpr();
-    return;
-  }
-  args.supplied.add(slot);
-  assign();
-}
-
-/**
- * Parses warning message from the supplied source into the statements representation.
- */
-function parseWarningMessage(p: Parser, args: AssertArgs): void {
-  args.severity = 'warning';
-  args.message = p.expect('STRING').value;
-  args.supplied.add('message');
-}
-
-/** Parses the warning shorthand and diagnoses repeated severity or message values. */
-function parseWarningArg(
-  p: Parser,
-  args: AssertArgs,
-  span: import('@bushscad/ir').ASTSourceSpan,
-): void {
-  if (args.supplied.has('severity')) {
-    p.addError("assert() got duplicate argument 'severity'", span);
-  } else {
-    args.supplied.add('severity');
-    args.severity = 'warning';
-  }
-  if (args.supplied.has('message')) {
-    p.addError("assert() got duplicate argument 'message'", span);
-    p.parseExpr();
-  } else {
-    parseWarningMessage(p, args);
-  }
-}
-
-/**
- * Parses assert positional arg from the supplied source into the statements representation.
- */
+/** A string may follow the condition directly when severity is omitted. */
 function parseAssertPositionalArg(p: Parser, args: AssertArgs): void {
   if (!args.supplied.has('condition')) {
     args.supplied.add('condition');
@@ -172,9 +98,6 @@ function parseAssertPositionalArg(p: Parser, args: AssertArgs): void {
   p.advance();
 }
 
-/**
- * Parses assert severity from the supplied source into the statements representation.
- */
 function parseAssertSeverity(p: Parser): 'error' | 'warning' {
   const tok = p.advance();
   if (tok.value === 'error' || tok.value === 'warning') return tok.value;
@@ -182,9 +105,6 @@ function parseAssertSeverity(p: Parser): 'error' | 'warning' {
   return 'error';
 }
 
-/**
- * Handles missing condition in the statements flow.
- */
 function missingCondition(p: Parser): AssertStatement['condition'] {
   const span = p.peek().span;
   p.addError('assert() requires condition', span);

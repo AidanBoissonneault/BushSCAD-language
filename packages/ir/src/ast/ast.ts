@@ -1,16 +1,4 @@
-/**
- * @author Aidan Boissonneault
- * @file ast.ts
- * @purpose Provides ast behavior for the ast in IR package.
- * @last-edited October 6, 2026
- */
-
-/**
- * Abstract Syntax Tree public API.
- * The parser emits these nodes and the resolver consumes them. This barrel keeps
- * the previous `./ast.js` import path stable while the AST types live in smaller
- * files grouped by concern.
- */
+/** Keep the AST import path stable as the contracts evolve. */
 export * from './sourceSpan.js';
 export * from './expressions.js';
 export * from './pathBodyExpressions.js';

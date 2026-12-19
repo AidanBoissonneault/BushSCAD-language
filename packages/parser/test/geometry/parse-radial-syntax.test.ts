@@ -1,29 +1,28 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-radial-syntax.test.ts
- * @purpose Tests parse radial syntax behavior in the geometry in parser package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { parse } from '../../src/index.js';
 import type { ObjDecl, RadialCutOp, RadialExtrudeOp } from '@bushscad/ir';
 
-/**
- * Handles radial op in the geometry flow.
- */
+import { parsePart } from '../fixtures/parse.js';
+import { bodyStmt } from '../fixtures/part-selectors.js';
 function radialOp(source: string): RadialExtrudeOp | RadialCutOp {
-  const parsed = parse(source, 'radial.bscd');
-  expect(parsed.errors, JSON.stringify(parsed.errors)).toHaveLength(0);
-  const part = parsed.ast.statements.find((stmt) => stmt.kind === 'part');
-  if (!part || part.kind !== 'part') throw new Error('part not parsed');
-  const obj = part.body.statements.find(
-    (stmt) => stmt.kind === 'obj',
-  ) as ObjDecl;
-  return obj.operation as RadialExtrudeOp | RadialCutOp;
+  return bodyStmt<ObjDecl>(parsePart(source), 'obj').operation as
+    RadialExtrudeOp | RadialCutOp;
 }
 
 describe('simplified radial syntax', () => {
+  it('reserves named slots even when supplied values match defaults', () => {
+    expect(
+      radialOp(
+        'part p { obj r = radial_extrude(s,z,90,12,curve:natural,direction:ccw,sections:auto,0,2,3,5); }',
+      ),
+    ).toMatchObject({
+      start: { value: 0 },
+      twist: { value: 2 },
+      taper: { value: 3 },
+      radius: { value: 5 },
+    });
+  });
+
   it('accepts inferred-axis radial_extrude , @placement', () => {
     const op = radialOp(`
 part p {

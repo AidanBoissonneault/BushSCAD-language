@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-path-body-expressions.ts
- * @purpose Parses path body expressions for the paths in parser package.
- * @last-edited October 6, 2026
- */
-
 import type {
   ASTSourceSpan,
   PathBodyExpression,
@@ -15,17 +8,13 @@ import type {
 import type { Parser } from '../core/parser.js';
 import { expectName, isNameToken } from '../expressions/parse-names.js';
 
-/**
- * Parses `name = <body expression>` declarations inside `path(...)`.
- * Body algebra is path-local metadata and must be recognized before the segment
- * parser interprets the same leading `name =` tokens as a named path segment.
- */
+/** Check the right side before consuming a name that could introduce a segment. */
 export function parsePathBodyExpressionDecl(
   p: Parser,
   declarations: PathBodyExpressionDecl[],
 ): boolean {
   if (!isNameToken(p.peek()) || p.peek(1).kind !== 'ASSIGN') return false;
-  if (!isBodyExpressionStart(p, 2)) return false;
+  if (!isBodyExpressionStart(p)) return false;
   const start = p.peek().span;
   const name = expectName(p).value;
   p.expect('ASSIGN');
@@ -38,7 +27,7 @@ export function parsePathBodyExpressionDecl(
   return true;
 }
 
-/** Parses `ignore(<body expression>)` path-local exclusion metadata. */
+/** Only a call reserves ignore, leaving it available as a body name. */
 export function parsePathIgnoredBodyExpressionDecl(
   p: Parser,
   declarations: PathIgnoredBodyExpressionDecl[],
@@ -62,44 +51,33 @@ export function parsePathIgnoredBodyExpressionDecl(
   return true;
 }
 
-/**
- * Parses union/subtract expressions, with intersection binding more tightly.
- *
- * All operators are left-associative within their precedence level so body
- * algebra follows the existing sketch `+` and `-` composition convention.
- */
-export function parsePathBodyExpression(p: Parser): PathBodyExpression {
+/** Union and subtraction associate left, with intersections binding more tightly. */
+function parsePathBodyExpression(p: Parser): PathBodyExpression {
   let left = parseIntersection(p);
   while (p.check('PLUS', 'MINUS')) {
-    const start = left.span;
     const token = p.advance();
     const right = parseIntersection(p);
     left = bodyBoolean(
       token.kind === 'PLUS' ? 'union' : 'subtract',
       left,
       right,
-      p.spanFrom(start),
+      p.spanFrom(left.span),
     );
   }
   return left;
 }
 
-/**
- * Parses intersection from the supplied source into the paths representation.
- */
+/** Restrict each operand to a primary so lower-precedence operators stay outside. */
 function parseIntersection(p: Parser): PathBodyExpression {
   let left = parseBodyPrimary(p);
   while (p.eat('AMPERSAND')) {
-    const start = left.span;
     const right = parseBodyPrimary(p);
-    left = bodyBoolean('intersect', left, right, p.spanFrom(start));
+    left = bodyBoolean('intersect', left, right, p.spanFrom(left.span));
   }
   return left;
 }
 
-/**
- * Parses body primary from the supplied source into the paths representation.
- */
+/** Parentheses change precedence without adding a wrapper to the body AST. */
 function parseBodyPrimary(p: Parser): PathBodyExpression {
   if (p.eat('LPAREN')) {
     const expression = parsePathBodyExpression(p);
@@ -117,9 +95,6 @@ function parseBodyPrimary(p: Parser): PathBodyExpression {
   );
 }
 
-/**
- * Parses loop call from the supplied source into the paths representation.
- */
 function parseLoopCall(p: Parser): PathBodyExpression {
   const start = p.advance().span;
   p.expect('LPAREN');
@@ -132,9 +107,6 @@ function parseLoopCall(p: Parser): PathBodyExpression {
   };
 }
 
-/**
- * Builds the body data required by the current operation.
- */
 function bodyBoolean(
   op: PathBodyBoolean['op'],
   left: PathBodyExpression,
@@ -144,9 +116,6 @@ function bodyBoolean(
   return { kind: 'pathBodyBoolean', op, left, right, span };
 }
 
-/**
- * Returns whether the input meets the `loop call start` condition.
- */
 function isLoopCallStart(p: Parser): boolean {
   return (
     p.peek().kind === 'IDENT' &&
@@ -155,14 +124,11 @@ function isLoopCallStart(p: Parser): boolean {
   );
 }
 
-/**
- * Returns whether the input meets the `body expression start` condition.
- */
-function isBodyExpressionStart(p: Parser, offset: number): boolean {
-  const token = p.peek(offset);
+function isBodyExpressionStart(p: Parser): boolean {
+  const token = p.peek(2);
   if (token.kind === 'LPAREN') return true;
   if (!isNameToken(token)) return false;
-  const followedByCall = p.peek(offset + 1).kind === 'LPAREN';
+  const followedByCall = p.peek(3).kind === 'LPAREN';
   if (!followedByCall) return true;
   if (token.kind === 'LINE' || token.kind === 'ARC') return false;
   return token.value !== 'close' && token.value !== 'closed';

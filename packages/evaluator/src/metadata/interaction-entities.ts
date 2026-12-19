@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file interaction-entities.ts
- * @purpose Provides interaction entities behavior for the metadata in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import {
   interactionId,
   interactionSpanKey,
@@ -13,11 +6,6 @@ import {
 } from '@bushscad/ir';
 import type { InteractionDeclarationSource } from './interaction-declarations.js';
 
-/**
- * Derives `MutableInteractionEntity` from `Omit< InteractionEntity, 'effectIds' | 'instancePath' |
- * 'kind' > & { kind: InteractionEntityKind; effectIds: string[]; instancePath?: string; }` to preserve
- * its type relationship in the metadata layer.
- */
 export type MutableInteractionEntity = Omit<
   InteractionEntity,
   'effectIds' | 'instancePath' | 'kind'
@@ -27,7 +15,7 @@ export type MutableInteractionEntity = Omit<
   instancePath?: string;
 };
 
-/** Creates or reuses a semantic entity within its owning part scope. */
+/** A sketch and its resulting solid can share a name without sharing an identity. */
 export function ensureInteractionEntity(
   entities: MutableInteractionEntity[],
   byName: Map<string, MutableInteractionEntity>,
@@ -56,7 +44,7 @@ export function ensureInteractionEntity(
   return entity;
 }
 
-/** Looks up an entity locally first, then falls back to the global name. */
+/** Part-local names shadow global declarations. */
 export function lookupInteractionEntity(
   entities: Map<string, MutableInteractionEntity>,
   name: string,
@@ -65,26 +53,27 @@ export function lookupInteractionEntity(
   return entities.get(scopedName(ownerId, name)) ?? entities.get(name);
 }
 
-/** Preserves source order while removing repeated semantic entities. */
+/** Repeated inputs must only receive an effect once. */
 export function uniqueInteractionEntities(
   entities: MutableInteractionEntity[],
 ): MutableInteractionEntity[] {
-  return entities.filter(
-    (entity, index) =>
-      entities.findIndex((other) => other.id === entity.id) === index,
-  );
+  if (entities.length < 2) return entities;
+  const seen = new Set<string>();
+  return entities.filter(({ id }) => {
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
 }
 
-/**
- * Builds the interaction data required by the current scene.
- */
+/** Snapshots use IDs to avoid serializing entire entities for every effect. */
 export function interactionEntityIds(
   entities: MutableInteractionEntity[],
 ): string[] {
   return [...new Set(entities.map((entity) => entity.id))];
 }
 
-/** Marks repeated unrolled object declarations as generated instances. */
+/** Unrolled objects share a declaration but need distinct selection paths. */
 export function markGeneratedInteractionInstances(
   entities: MutableInteractionEntity[],
 ): void {
@@ -105,9 +94,6 @@ export function markGeneratedInteractionInstances(
   }
 }
 
-/**
- * Handles scoped name in the metadata flow.
- */
 function scopedName(ownerId: string | undefined, name: string): string {
   return ownerId ? `${ownerId}::${name}` : name;
 }

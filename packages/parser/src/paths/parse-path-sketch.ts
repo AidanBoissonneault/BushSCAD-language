@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-path-sketch.ts
- * @purpose Parses path sketch for the paths in parser package.
- * @last-edited October 6, 2026
- */
-
 import type {
   ConstraintDecl,
   Expr,
@@ -29,16 +22,9 @@ import {
   parsePathBodyExpressionDecl,
   parsePathIgnoredBodyExpressionDecl,
 } from './parse-path-body-expressions.js';
-import {
-  isPathPrimitiveStart,
-  parsePathPrimitiveItem,
-} from './parse-path-primitives.js';
+import { tryParsePathPrimitive } from './parse-path-primitives.js';
 
-/**
- * Parses the function-style `path(...)` sketch constructor.
- * Path items are contextual declarations inside a call argument list. Handling
- * them here avoids treating `plant foot = line(...)` as a general assignment.
- */
+/** Body declarations and annotations belong to the sketch but must not advance its segment cursor. */
 export function parsePathSketch(
   p: Parser,
   parseExpression: SketchExpressionParser,
@@ -62,18 +48,16 @@ export function parsePathSketch(
           origin[0].span,
         );
       placementOrigin = origin;
-    } else if (parseClosedBodyDecl(p, closedBodies)) {
-      // parsed declaration
-    } else if (parseIgnoredClosedBodyDecl(p, ignoredClosedBodies)) {
-      // parsed declaration
-    } else if (parsePathBodyExpressionDecl(p, bodyExpressions)) {
-      // parsed declaration
-    } else if (parsePathIgnoredBodyExpressionDecl(p, ignoredBodyExpressions)) {
-      // parsed declaration
-    } else if (isPathPrimitiveStart(p)) {
-      items.push(parsePathPrimitiveItem(p, parseExpression));
-    } else if (!parseSketchConstraintOrDimension(p, constraints, dimensions)) {
-      items.push(...parsePathItem(p));
+    } else if (
+      !parseClosedBodyDecl(p, closedBodies) &&
+      !parseIgnoredClosedBodyDecl(p, ignoredClosedBodies) &&
+      !parsePathBodyExpressionDecl(p, bodyExpressions) &&
+      !parsePathIgnoredBodyExpressionDecl(p, ignoredBodyExpressions)
+    ) {
+      const primitive = tryParsePathPrimitive(p, parseExpression);
+      if (primitive) items.push(primitive);
+      else if (!parseSketchConstraintOrDimension(p, constraints, dimensions))
+        parsePathItem(p, items);
     }
     if (!p.eat('COMMA')) break;
   }
@@ -92,9 +76,7 @@ export function parsePathSketch(
   };
 }
 
-/**
- * Parses path origin from the supplied source into the paths representation.
- */
+/** Only a call reserves origin, leaving the name available for assignments. */
 function parsePathOrigin(p: Parser): [Expr, Expr] | null {
   if (
     p.peek().kind !== 'IDENT' ||

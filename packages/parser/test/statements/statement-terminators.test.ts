@@ -1,8 +1,3 @@
-/**
- * @file statement-terminators.test.ts
- * @purpose Tests required semicolon handling in the parser package.
- */
-
 import { describe, expect, it } from 'vitest';
 import { parse } from '../../src/core/parser.js';
 
@@ -46,8 +41,20 @@ fn dimensions() {
     ).toEqual([]);
   });
 
+  it('restores statement terminators after recovering a return separator', () => {
+    expect(
+      parseMessages(
+        'fn values() { return { var x = 1; var y = 2 }; var z = 3 }',
+      ),
+    ).toEqual([
+      "Expected ',' between return entries; semicolons are not allowed inside return blocks",
+      "Expected ';' after statement",
+    ]);
+  });
   it('rejects semicolons between return entries', () => {
-    expect(parseMessages('fn values() { return { var x = 1; var y = 2 }; }')).toContain(
+    expect(
+      parseMessages('fn values() { return { var x = 1; var y = 2 }; }'),
+    ).toContain(
       "Expected ',' between return entries; semicolons are not allowed inside return blocks",
     );
   });

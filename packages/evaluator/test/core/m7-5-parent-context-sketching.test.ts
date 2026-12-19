@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file m7-5-parent-context-sketching.test.ts
- * @purpose Tests m7 5 parent context sketching behavior in the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type { IRChamfer, IRFillet, IRShell, IRSketch } from '@bushscad/ir';
 import { parse } from '@bushscad/parser';
 import { resolve } from '@bushscad/resolver';
@@ -12,13 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { evaluate } from '../../src/index.js';
 import { evalOk, noFiles, opsOfKind } from './test-support.js';
 
-/**
- * Evaluates a parent-context inset sketch and returns the lowered lid primitive.
- *
- * Why:
- * The inset cases differ only by inset syntax and expected dimensions; sharing
- * the surrounding model keeps the tests focused on that semantic difference.
- */
+/** Keeping the parent face fixed isolates the effect of each inset expression. */
 function evalInsetLidPrimitive(
   insetExpression: string,
 ): IRSketch['primitive'] | undefined {

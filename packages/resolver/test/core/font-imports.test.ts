@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file font-imports.test.ts
- * @purpose Tests font imports behavior in the core in resolver package.
- * @last-edited October 6, 2026
- */
-
 import { parse } from '@bushscad/parser';
 import { describe, expect, it } from 'vitest';
 import { resolve } from '../../src/index.js';

@@ -1,15 +1,8 @@
-/**
- * @author Aidan Boissonneault
- * @file interaction-declarations.test.ts
- * @purpose Tests source declaration collection for interaction metadata.
- * @last-edited November 3, 2026
- */
-
 import type { Program, SourceSpan } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import {
   collectInteractionDeclarationSpans,
-  interactionDeclarationSource,
+  declarationLookup,
 } from '../../src/metadata/interaction-declarations.js';
 
 const outerSpan: SourceSpan = {
@@ -66,11 +59,33 @@ describe('interaction declaration spans', () => {
       },
     ]);
     expect(
-      interactionDeclarationSource(
-        { file: 'model.bscd', line: 4, col: 2, endLine: 4, endCol: 4 },
-        declarations,
-      ),
+      declarationLookup(declarations)({
+        file: 'model.bscd',
+        line: 4,
+        col: 2,
+        endLine: 4,
+        endCol: 4,
+      }),
     ).toEqual({ span: innerSpan, linkSpan: inner.nameSpan, name: 'profile' });
+  });
+
+  it('preserves authored order for equal widths across lines and ignores imported spans', () => {
+    const span = {
+      file: 'part.bscd',
+      line: 2,
+      col: 1,
+      endLine: 2,
+      endCol: 100001,
+    };
+    const local = { span, name: 'local' };
+    const outer = { span: { ...span, line: 1, endCol: 1 }, name: 'outer' };
+    const imported = {
+      span: { ...span, file: 'other.bscd', endCol: 2 },
+      name: 'imported',
+    };
+    const op = { file: span.file, line: 2, col: 1 };
+    expect(declarationLookup([imported, outer, local])(op)).toBe(outer);
+    expect(declarationLookup([imported, local, outer])(op)).toBe(local);
   });
 
   it('falls back to the operation span when no declaration contains it', () => {
@@ -81,7 +96,7 @@ describe('interaction declaration spans', () => {
       endLine: 20,
       endCol: 5,
     };
-    expect(interactionDeclarationSource(operationSpan, [])).toEqual({
+    expect(declarationLookup([])(operationSpan)).toEqual({
       span: operationSpan,
     });
   });

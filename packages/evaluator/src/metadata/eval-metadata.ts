@@ -1,14 +1,8 @@
-/**
- * @author Aidan Boissonneault
- * @file eval-metadata.ts
- * @purpose Evaluates metadata for the metadata in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type {
   ComponentBody,
   MaterialAppearance,
   MetadataAssignment,
+  ASTSourceSpan,
 } from '@bushscad/ir';
 import type { EvalCtx } from '../core/eval-types.js';
 import { addError, childCtx } from '../core/eval-context.js';
@@ -18,21 +12,12 @@ import { evalVarValue } from '../references/eval-selector-vars.js';
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
-/**
- * Metadata for evaluated part, including color and material.
- */
 type EvaluatedPartMetadata = {
   color: string | null;
   material: MaterialAppearance | null;
 };
 
-/**
- * Evaluates direct metadata assignments in a part body before geometry emits.
- *
- * Part and object metadata should apply regardless of whether the assignment
- * appears before or after the object declaration. A pre-scan gives geometry
- * emission one stable set of defaults and per-object overrides.
- */
+/** Assignments after an object declaration must still affect its emitted appearance. */
 export function evaluatePartMetadata(
   body: ComponentBody,
   ctx: EvalCtx,
@@ -42,18 +27,34 @@ export function evaluatePartMetadata(
 
   for (const stmt of body.statements) {
     if (stmt.kind !== 'metadata') continue;
-    applyMetadataAssignment(stmt, ctx, metadataCtx, metadata);
+    applyAssignment(stmt, metadataCtx, ctx, metadata);
   }
-
   return metadata;
 }
 
-/**
- * Builds a metadata evaluation context with direct var/env declarations loaded.
- *
- * Metadata can use local variables while still being applied before objects are
- * emitted. Only value declarations are evaluated; geometry statements are not.
- */
+/** Values come from the prelude, but only the emitting context can carry
+ * object overrides to geometry declared later in the part. */
+function applyAssignment(
+  stmt: MetadataAssignment,
+  metadataCtx: EvalCtx,
+  ctx: EvalCtx,
+  metadata: EvaluatedPartMetadata,
+): void {
+  const value = evalExpr(stmt.value, metadataCtx);
+  if (stmt.property === 'color') {
+    const color = resolveInlineColor(value, ctx, stmt.value.span);
+    if (color === null) return;
+    if (stmt.target.kind === 'part') metadata.color = color;
+    else ctx.objectColorOverrides.set(stmt.target.name, color);
+  } else {
+    const material = resolveInlineMaterial(value, ctx, stmt.span);
+    if (material === null) return;
+    if (stmt.target.kind === 'part') metadata.material = material;
+    else ctx.objectMaterialOverrides.set(stmt.target.name, material);
+  }
+}
+
+/** A child scope lets metadata read local values before geometry runs without leaking those bindings. */
 function metadataPreludeCtx(body: ComponentBody, ctx: EvalCtx): EvalCtx {
   const metadataCtx = childCtx(ctx);
   for (const stmt of body.statements) {
@@ -65,73 +66,13 @@ function metadataPreludeCtx(body: ComponentBody, ctx: EvalCtx): EvalCtx {
   }
   return metadataCtx;
 }
-
-/**
- * Applies metadata assignment to the supplied state or geometry.
- */
-function applyMetadataAssignment(
-  stmt: MetadataAssignment,
+/** Invalid colors must point to the value expression and leave previous overrides intact. */
+function resolveInlineColor(
+  value: unknown,
   ctx: EvalCtx,
-  metadataCtx: EvalCtx,
-  metadata: EvaluatedPartMetadata,
-): void {
-  if (stmt.property === 'color') {
-    applyColorMetadata(stmt, ctx, metadataCtx, metadata);
-    return;
-  }
-  applyMaterialMetadata(stmt, ctx, metadataCtx, metadata);
-}
-
-/**
- * Applies color metadata to the supplied state or geometry.
- */
-function applyColorMetadata(
-  stmt: MetadataAssignment,
-  ctx: EvalCtx,
-  metadataCtx: EvalCtx,
-  metadata: EvaluatedPartMetadata,
-): void {
-  const value = evalColorMetadata(stmt, ctx, metadataCtx);
-  if (value === null) return;
-  if (stmt.target.kind === 'part') metadata.color = value;
-  else ctx.objectColorOverrides.set(stmt.target.name, value);
-}
-
-/**
- * Applies material metadata to the supplied state or geometry.
- */
-function applyMaterialMetadata(
-  stmt: MetadataAssignment,
-  ctx: EvalCtx,
-  metadataCtx: EvalCtx,
-  metadata: EvaluatedPartMetadata,
-): void {
-  const value = resolveInlineMaterial(
-    evalExpr(stmt.value, metadataCtx),
-    ctx,
-    stmt.span,
-  );
-  if (value === null) return;
-  if (stmt.target.kind === 'part') metadata.material = value;
-  else ctx.objectMaterialOverrides.set(stmt.target.name, value);
-}
-
-/**
- * Evaluates color metadata with the current evaluation context.
- */
-function evalColorMetadata(
-  stmt: MetadataAssignment,
-  ctx: EvalCtx,
-  metadataCtx: EvalCtx,
+  span: ASTSourceSpan,
 ): string | null {
-  const value = evalExpr(stmt.value, metadataCtx);
-  if (typeof value !== 'string' || !HEX_COLOR_RE.test(value)) {
-    addError(
-      ctx,
-      `color metadata expects a #rrggbb hex color string`,
-      stmt.value.span,
-    );
-    return null;
-  }
-  return value;
+  if (typeof value === 'string' && HEX_COLOR_RE.test(value)) return value;
+  addError(ctx, 'color metadata expects a #rrggbb hex color string', span);
+  return null;
 }

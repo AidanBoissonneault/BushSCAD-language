@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file ir-operations.ts
- * @purpose Provides IR operations behavior for the shared in IR package.
- * @last-edited October 6, 2026
- */
-
 import type {
   IRFaceLabel,
   IRParamSpans,
@@ -14,9 +7,6 @@ import type {
   Workplane,
 } from './ir-core.js';
 
-/**
- * Ir extrude, including operation kind, obj name, sketch name, closed body names, and depth.
- */
 export type IRExtrude = {
   kind: 'extrude';
   objName: string;
@@ -31,9 +21,6 @@ export type IRExtrude = {
   span: SourceSpan;
 };
 
-/**
- * Ir cut, including operation kind, obj name, sketch name, closed body names, and through.
- */
 export type IRCut = {
   kind: 'cut';
   objName: string;
@@ -48,10 +35,6 @@ export type IRCut = {
   span: SourceSpan;
 };
 
-/**
- * Ir solid cut tool is tagged by kind: 'object' carries obj name and 'operation' carries
- * operation.
- */
 export type IRSolidCutTool =
   | { kind: 'object'; objName: string }
   | {
@@ -64,9 +47,6 @@ export type IRSolidCutTool =
         | import('../geometry/surface.js').IRSurfaceThicken;
     };
 
-/**
- * Ir solid cut, including operation kind, obj name, tool, from, and span.
- */
 export type IRSolidCut = {
   kind: 'solid_cut';
   objName: string;
@@ -75,14 +55,8 @@ export type IRSolidCut = {
   span: SourceSpan;
 };
 
-/**
- * Ir revolve axis accepts 'x', 'y', 'z', and IRPlacement.
- */
 export type IRRevolveAxis = 'x' | 'y' | 'z' | IRPlacement;
 
-/**
- * Ir revolve, including operation kind, obj name, sketch name, angle deg, and around.
- */
 export type IRRevolve = {
   kind: 'revolve';
   objName: string;
@@ -95,14 +69,6 @@ export type IRRevolve = {
   span: SourceSpan;
 };
 
-// Sweep parameter t ∈ [0,1] remap. `cubic-bezier` matches CSS spec.
-// Radial operation contracts live in radial.ts.
-
-// Extent: either explicit angle+length, OR `between` two faces — resolved by
-// OCCT bridge if not eagerly resolvable in the evaluator.
-/**
- * Ir loft, including operation kind, obj name, sketch names, height, and guide.
- */
 export type IRLoft = {
   kind: 'loft';
   objName: string;
@@ -114,9 +80,6 @@ export type IRLoft = {
   span: SourceSpan;
 };
 
-/**
- * Ir fillet, including operation kind, target, selection, radius, and param spans.
- */
 export type IRFillet = {
   kind: 'fillet';
   target: IRFaceLabel;
@@ -127,9 +90,6 @@ export type IRFillet = {
   span: SourceSpan;
 };
 
-/**
- * Ir chamfer, including operation kind, target, selection, offset, and param spans.
- */
 export type IRChamfer = {
   kind: 'chamfer';
   target: IRFaceLabel;
@@ -140,18 +100,12 @@ export type IRChamfer = {
   span: SourceSpan;
 };
 
-/**
- * Ir fuse, including operation kind, targets, and span.
- */
 export type IRFuse = {
   kind: 'fuse';
   targets: string[];
   span: SourceSpan;
 };
 
-/**
- * Ir shell, including operation kind, obj name, thickness, open faces, and param spans.
- */
 export type IRShell = {
   kind: 'shell';
   objName: string;
@@ -161,9 +115,6 @@ export type IRShell = {
   span: SourceSpan;
 };
 
-/**
- * Ir draft, including operation kind, target, selection, angle deg, and param spans.
- */
 export type IRDraft = {
   kind: 'draft';
   target: IRFaceLabel;
@@ -173,9 +124,6 @@ export type IRDraft = {
   span: SourceSpan;
 };
 
-/**
- * Ir thread, including operation kind, target, thread type, diameter mm, and pitch mm.
- */
 export type IRThread = {
   kind: 'thread';
   target: string;
@@ -189,14 +137,8 @@ export type IRThread = {
   span: SourceSpan;
 };
 
-/**
- * Ir rotation axis accepts 'x', 'y', 'z', and IRPlacement.
- */
 export type IRRotationAxis = 'x' | 'y' | 'z' | IRPlacement;
 
-/**
- * Ir rotate, including operation kind, target, angle deg, around, and span.
- */
 export type IRRotate = {
   kind: 'rotate';
   target: string;
@@ -205,9 +147,6 @@ export type IRRotate = {
   span: SourceSpan;
 };
 
-/**
- * Ir pattern linear, including operation kind, obj name, count x, count y, and spacing x.
- */
 export type IRPatternLinear = {
   kind: 'patternLinear';
   objName: string;
@@ -218,9 +157,6 @@ export type IRPatternLinear = {
   span: SourceSpan;
 };
 
-/**
- * Ir pattern radial, including operation kind, obj name, count, around ref, and span.
- */
 export type IRPatternRadial = {
   kind: 'patternRadial';
   objName: string;
@@ -229,18 +165,11 @@ export type IRPatternRadial = {
   span: SourceSpan;
 };
 
-/**
- * Ir mirror plane is tagged by kind: 'world' carries axis, 'named' carries name, and 'faceRef'
- * carries ref.
- */
 export type IRMirrorPlane =
   | { kind: 'world'; axis: 'x' | 'y' | 'z' }
   | { kind: 'named'; name: string }
   | { kind: 'faceRef'; ref: IRFaceLabel };
 
-/**
- * Ir mirror, including operation kind, obj name, across, and span.
- */
 export type IRMirror = {
   kind: 'mirror';
   objName: string;
@@ -248,18 +177,11 @@ export type IRMirror = {
   span: SourceSpan;
 };
 
-/**
- * Ir transform op is tagged by kind: 'translate' carries x, y, z, 'rotate' carries angle deg,
- * around, and 'scale' carries factor.
- */
 export type IRTransformOp =
   | { kind: 'translate'; x: number; y: number; z: number }
   | { kind: 'rotate'; angleDeg: number; around: IRRotationAxis }
   | { kind: 'scale'; factor: number };
 
-/**
- * Ir transform, including operation kind, obj name, operation, and span.
- */
 export type IRTransform = {
   kind: 'transform';
   objName: string;
@@ -267,10 +189,7 @@ export type IRTransform = {
   span: SourceSpan;
 };
 
-// Marks the start of a new part mesh in the op stream.
-/**
- * Ir part boundary, including operation kind, name, color, and span.
- */
+/** A part boundary prevents subsequent operations from joining the previous mesh. */
 export type IRPartBoundary = {
   kind: 'part';
   name: string;
@@ -278,21 +197,12 @@ export type IRPartBoundary = {
   span: SourceSpan;
 };
 
-/**
- * Ir path point, including x, y, and z.
- */
 export type IRPathPoint = { x: number; y: number; z: number };
 
-/**
- * Primitive for ir path is tagged by kind: 'polyline' and 'spline'.
- */
 export type IRPathPrimitive =
   | { kind: 'polyline'; points: IRPathPoint[] }
   | { kind: 'spline'; points: IRPathPoint[] };
 
-/**
- * Ir path, including operation kind, name, primitive, and span.
- */
 export type IRPath = {
   kind: 'path';
   name: string;
@@ -300,9 +210,6 @@ export type IRPath = {
   span: SourceSpan;
 };
 
-/**
- * Ir sweep, including operation kind, obj name, sketch name, path name, and orientation.
- */
 export type IRSweep = {
   kind: 'sweep';
   objName: string;
@@ -313,9 +220,6 @@ export type IRSweep = {
   span: SourceSpan;
 };
 
-/**
- * Ir sweep cut, including operation kind, obj name, sketch name, path name, and through.
- */
 export type IRSweepCut = {
   kind: 'sweep_cut';
   objName: string;

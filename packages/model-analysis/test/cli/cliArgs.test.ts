@@ -34,9 +34,7 @@ describe('model analysis cli args', () => {
       kind: 'error',
       message: 'compare requires --baseline <name>',
     });
-    expect(
-      parseArgs(['compare', 'model.bscd', '--baseline', 'main']),
-    ).toEqual({
+    expect(parseArgs(['compare', 'model.bscd', '--baseline', 'main'])).toEqual({
       kind: 'error',
       message: 'compare requires --out <dir>',
     });
@@ -53,6 +51,64 @@ describe('model analysis cli args', () => {
     expect(parseArgs(['suite', 'examples/test_suite'])).toEqual({
       kind: 'error',
       message: 'suite requires --out <dir>',
+    });
+  });
+  it('keeps embedded equals signs and consumes separate and inline values', () => {
+    expect(
+      parseArgs([
+        'compare',
+        '--baseline=main',
+        'part.bscd',
+        '--out',
+        'dir',
+        '--env=label=a=b',
+        '--width=640',
+        '--height',
+        '480',
+        '--fail-on-warning',
+      ]),
+    ).toEqual({
+      kind: 'compare',
+      filePath: 'part.bscd',
+      baseline: 'main',
+      outDir: 'dir',
+      env: { label: 'a=b' },
+      width: 640,
+      height: 480,
+      json: false,
+      failOnWarning: true,
+    });
+  });
+
+  it('omits report flags from baseline commands', () => {
+    expect(
+      parseArgs([
+        'baseline',
+        'part.bscd',
+        '--name=test',
+        '--out=ignored',
+        '--fail-on-warning',
+      ]),
+    ).toEqual({
+      kind: 'baseline',
+      name: 'test',
+      filePath: 'part.bscd',
+      env: {},
+      width: 1280,
+      height: 900,
+      json: false,
+    });
+  });
+
+  it.each([
+    ['--out=', '--out requires a value'],
+    ['--width', '--width requires a value'],
+    ['--env=bad', '--env requires name=value'],
+    ['--json=true', "Unknown option '--json=true'"],
+  ])('rejects %s', (flag, message) => {
+    expect(parseArgs(['analyze', 'part.bscd', flag])).toEqual({
+      kind: 'error',
+      message,
     });
   });
 });

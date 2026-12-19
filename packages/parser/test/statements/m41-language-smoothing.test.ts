@@ -1,22 +1,6 @@
-/**
- * @author Aidan Boissonneault
- * @file m41-language-smoothing.test.ts
- * @purpose Tests m41 language smoothing behavior in the statements in parser package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import type { ObjDecl, PartDecl, SurfaceDecl } from '@bushscad/ir';
-import { parse } from '../../src/core/parser.js';
-
-/**
- * Parses ok from the supplied source into the statements representation.
- */
-function parseOk(source: string) {
-  const result = parse(source, 'm41.bscd');
-  expect(result.errors).toEqual([]);
-  return result.ast;
-}
+import { parseOk } from '../fixtures/parse.js';
 
 describe('M41 language expectation smoothing parser', () => {
   it('parses inline sketch, path, surface, and inferred through operands', () => {

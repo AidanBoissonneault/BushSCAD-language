@@ -1,36 +1,19 @@
-/**
- * @author Aidan Boissonneault
- * @file wrapLineSegments.ts
- * @purpose Provides wrap line segments behavior for the geometry in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { WrapMode } from '../ast/sketchPrimitives.js';
 import type { IRProfileSegment } from '../sketch/sketchIr.js';
 import type { WrapPoint } from './wrapTypes.js';
-import { GEOM_EPS, pointDistance, samePoint, signedArea } from './wrapTypes.js';
+import { GEOM_EPS, pointDistance, signedArea } from './wrapTypes.js';
 
 const FLEX_RATIO = 0.12;
 const FLEX_STEPS = 8;
 
-/**
- * Selected members of WrapMode used for wrap line flex mode.
- */
 type WrapLineFlexMode = Extract<WrapMode, 'convex' | 'concave'>;
 
-/**
- * Context for wrap line flex, including probe mode and orientation.
- */
 export type WrapLineFlexContext = {
   mode: WrapLineFlexMode;
   orientation: number;
 };
 
-/**
- * Creates the generated closed edge loop for wrap points.
- * Ordered, convex, concave, degenerate rounded, and rounded fallback paths all
- * need consistent generated segment names and closure behavior.
- */
+/** Keep closure and edge names consistent when rounding falls back to straight spans. */
 export function closedWrapLineSegments(
   points: WrapPoint[],
   mode: WrapMode = 'ordered',
@@ -46,11 +29,7 @@ export function closedWrapLineSegments(
   );
 }
 
-/**
- * Resolves the flex behavior for generated wrap edges.
- * `concave` and `convex` modify only edges created by wrap lowering. Keeping
- * the context explicit prevents authored path/profile lines from participating.
- */
+/** Winding determines the interior even when authored points run clockwise. */
 export function wrapLineFlexContext(
   points: WrapPoint[],
   mode: WrapMode,
@@ -60,40 +39,16 @@ export function wrapLineFlexContext(
   return { mode, orientation: signedArea(points) >= 0 ? 1 : -1 };
 }
 
-/**
- * Builds one generated wrap edge, optionally bowed by the wrap mode.
- * This is the single gate where wrap-created straight spans become convex or
- * concave curves. Authored path lines never call this helper.
- */
+/** Only generated edges may bow. Authored profile lines must keep their endpoints and shape. */
 export function generatedWrapLineSegments(
   from: WrapPoint,
   to: WrapPoint,
   name: string,
   flex: WrapLineFlexContext | null,
 ): IRProfileSegment[] {
-  if (samePoint(from, to)) return [];
-  if (!flex) return [{ kind: 'line', name, from, to }];
-
-  const points = flexedLinePoints(from, to, flex);
-  return points.slice(0, -1).map((point, index) => ({
-    kind: 'line',
-    name: `${name}_${index + 1}`,
-    from: point,
-    to: points[index + 1],
-  }));
-}
-
-/**
- * Handles flexed line points in the geometry flow.
- */
-function flexedLinePoints(
-  from: WrapPoint,
-  to: WrapPoint,
-  flex: WrapLineFlexContext,
-): WrapPoint[] {
   const length = pointDistance(from, to);
-  if (length <= GEOM_EPS) return [from, to];
-
+  if (length <= GEOM_EPS) return [];
+  if (!flex) return [{ kind: 'line', name, from, to }];
   const normal = flexNormal(from, to, flex, length);
   const midpoint: WrapPoint = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
   const control: WrapPoint = [
@@ -101,16 +56,21 @@ function flexedLinePoints(
     midpoint[1] + normal[1] * length * FLEX_RATIO,
   ];
 
-  const points: WrapPoint[] = [];
-  for (let step = 0; step <= FLEX_STEPS; step++) {
-    points.push(quadraticPoint(from, control, to, step / FLEX_STEPS));
+  const segments: IRProfileSegment[] = [];
+  let previous = quadraticPoint(from, control, to, 0);
+  for (let step = 1; step <= FLEX_STEPS; step++) {
+    const point = quadraticPoint(from, control, to, step / FLEX_STEPS);
+    segments.push({
+      kind: 'line',
+      name: name + '_' + step,
+      from: previous,
+      to: point,
+    });
+    previous = point;
   }
-  return points;
+  return segments;
 }
 
-/**
- * Handles flex normal in the geometry flow.
- */
 function flexNormal(
   from: WrapPoint,
   to: WrapPoint,
@@ -125,9 +85,6 @@ function flexNormal(
   ];
 }
 
-/**
- * Handles quadratic point in the geometry flow.
- */
 function quadraticPoint(
   start: WrapPoint,
   control: WrapPoint,

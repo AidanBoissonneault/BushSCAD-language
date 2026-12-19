@@ -42,7 +42,7 @@ export function runService(): void {
   // Start loading the OpenCascade WASM runtime immediately. It is a one-time
   // ~tens-of-seconds cost; warming it here overlaps with the user opening a
   // file so the first preview request does not pay the full cold-start.
-  pool.warm();
+  if (process.env['BUSHSCAD_COMPARISON_SERVICE'] !== '1') pool.warm();
 
   /**
    * Releases the owned resources held by this object.
@@ -79,6 +79,10 @@ export async function handleServiceLine(
     const trace = createVersionedTraceStream(request);
     const traceEvents: ServiceTraceMessage['event'][] = [];
     const response = await handleServiceRequest(request, {
+      comparisonProgress: (phase) =>
+        process.stdout.write(
+          `${JSON.stringify({ kind: 'comparison-progress', id: request.id, phase })}\n`,
+        ),
       onOcctTraceEvent: (event) => {
         const versionedEvent = trace.next(event);
         traceEvents.push(versionedEvent);

@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file rect-plant.test.ts
- * @purpose Tests rect plant behavior in the sketch in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { IRPrimitive, RectSide } from '../../src/index.js';
 import { findPlantLineSegment } from '../../src/index.js';
 import { describe, expect, it } from 'vitest';

@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file drawing-blocks.test.ts
- * @purpose Tests drawing blocks behavior in the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import { parse } from '@bushscad/parser';
 import { resolve } from '@bushscad/resolver';
 import { describe, expect, it } from 'vitest';

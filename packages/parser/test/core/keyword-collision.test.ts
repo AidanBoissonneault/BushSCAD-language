@@ -1,16 +1,9 @@
-/**
- * @author Aidan Boissonneault
- * @file keyword-collision.test.ts
- * @purpose Tests keyword collision behavior in the core in parser package.
- * @last-edited October 6, 2026
- */
-
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parse } from '../../src/core/parser.js';
 
 /**
- * Parses ok from the supplied source into the core representation.
+ * Keyword collision cases must parse without falling back to error recovery.
  */
 function parseOk(src: string): ReturnType<typeof parse>['ast'] {
   const result = parse(src, 'keyword-collision.bscd');

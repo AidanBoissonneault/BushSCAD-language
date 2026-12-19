@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file obj-extrude-cut.test.ts
- * @purpose Tests obj extrude cut behavior in the core in parser package.
- * @last-edited October 6, 2026
- */
-
 import type {
   CutOp,
   ExtrudeOp,

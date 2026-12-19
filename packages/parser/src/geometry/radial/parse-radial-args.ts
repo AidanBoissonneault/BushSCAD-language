@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-radial-args.ts
- * @purpose Parses radial args for the geometry in parser package.
- * @last-edited October 6, 2026
- */
-
 import type {
   ASTSourceSpan,
   Expr,
@@ -21,9 +14,6 @@ import { parseAxisRef } from '../../references/parse-axis-ref.js';
 import { expectName } from '../../expressions/parse-names.js';
 import { parseFaceRefFromIdent } from '../../references/parse-refs.js';
 
-/**
- * Radial args, including axis, angle, length, between, and to.
- */
 export type RadialArgs = {
   axis: RevolveAxisRef | null;
   angle: Expr | null;
@@ -41,24 +31,14 @@ export type RadialArgs = {
   from: RepeatableSpatialRef | null;
 };
 
-/**
- * Defines the `RadialArgParser` callback contract used by the geometry layer.
- */
 type RadialArgParser = (p: Parser, args: RadialArgs) => void;
 
-/**
- * Parses radial extent ref from the supplied source into the geometry representation.
- */
 function parseRadialExtentRef(p: Parser): RepeatableSpatialRef {
   if (p.check('AT_SIGN')) return p.parsePlacement();
   return parseFaceRefFromIdent(p, p.expect('IDENT'));
 }
 
-/**
- * Reads an IDENT followed by `-IDENT` continuations as one curve name.
- * Radial curves include CSS-style names such as `ease-in-out`, but the lexer
- * keeps `-` as an operator token.
- */
+/** Curve labels can contain hyphens even though the lexer treats each minus as an operator. */
 function readHyphenatedName(
   p: Parser,
   first: { value: string; span: ASTSourceSpan },
@@ -68,8 +48,8 @@ function readHyphenatedName(
     p.peek().kind === 'MINUS' &&
     (p.peek(1).kind === 'IDENT' || p.peek(1).kind === 'IN')
   ) {
-    p.advance(); // MINUS
-    const next = p.advance(); // IDENT
+    p.advance();
+    const next = p.advance();
     name += `-${next.value}`;
   }
   return { name, span: p.spanFrom(first.span) };
@@ -86,9 +66,7 @@ const VALID_CURVE_KINDS = new Set<RadialCurveKind>([
   'step-end',
 ]);
 
-/**
- * Parses radial curve from the supplied source into the geometry representation.
- */
+/** Preserve both the curve label span and the complete control-point span for diagnostics. */
 function parseRadialCurve(p: Parser): RadialCurve {
   const startTok = p.peek();
   if (startTok.kind !== 'IDENT' && startTok.kind !== 'LINEAR') {
@@ -127,9 +105,6 @@ function parseRadialCurve(p: Parser): RadialCurve {
   return { kind: 'natural', span };
 }
 
-/**
- * Parses radial direction from the supplied source into the geometry representation.
- */
 function parseRadialDirection(p: Parser): RadialDirection {
   const tok = p.peek();
   if (tok.kind === 'IDENT' && (tok.value === 'ccw' || tok.value === 'cw')) {
@@ -141,24 +116,17 @@ function parseRadialDirection(p: Parser): RadialDirection {
   return 'ccw';
 }
 
-/**
- * Parses radial sections from the supplied source into the geometry representation.
- */
 function parseRadialSections(p: Parser): RadialSections {
-  if (p.check('AUTO')) {
-    p.advance();
-    return { kind: 'auto' };
-  }
-  if (p.peek().kind === 'IDENT' && p.peek().value === 'auto') {
+  if (
+    p.check('AUTO') ||
+    (p.peek().kind === 'IDENT' && p.peek().value === 'auto')
+  ) {
     p.advance();
     return { kind: 'auto' };
   }
   return { kind: 'expr', value: p.parseExpr() };
 }
 
-/**
- * Parses between arg from the supplied source into the geometry representation.
- */
 function parseBetweenArg(p: Parser): {
   a: RepeatableSpatialRef;
   b: RepeatableSpatialRef;
@@ -225,18 +193,52 @@ const RADIAL_NAMED_ARG_KINDS = new Set<string>([
   'ALONG',
 ]);
 
-/**
- * Returns whether the input meets the `radial named arg start` condition.
- */
 function isRadialNamedArgStart(token: Token, next: Token): boolean {
   return RADIAL_NAMED_ARG_KINDS.has(token.kind) && next.kind === 'COLON';
 }
 
-/**
- * Parses the named argument list shared by radial extrude and radial cut.
- * The two radial object operations must stay grammar-compatible while later
- * lowering preserves their distinct operation kinds.
- */
+const options = [
+  'curve',
+  'direction',
+  'start',
+  'twist',
+  'taper',
+  'radius',
+  'sections',
+] as const;
+const positional = {
+  axis: ['axis', 'angle', 'length', ...options],
+  extent: ['angle', 'length', ...options],
+  'from-extent': ['from', 'angle', 'length', ...options],
+  between: ['between', ...options],
+  bridge: ['from', 'to', 'along', ...options],
+} as const satisfies Record<string, readonly (keyof RadialArgs)[]>;
+
+/** Consume duplicate values for recovery without overwriting the first binding. */
+function parseNamedRadialArg(
+  p: Parser,
+  args: RadialArgs,
+  supplied: Set<string>,
+): void {
+  const tok = p.advance();
+  p.advance();
+  const parseArg = RADIAL_ARG_PARSERS[tok.value];
+  if (!parseArg) {
+    p.addError(`Unknown radial argument '${tok.value}'`, p.peek().span);
+    p.parseExpr();
+  } else if (supplied.has(tok.value)) {
+    p.addError(
+      `radial operation got duplicate argument '${tok.value}'`,
+      tok.span,
+    );
+    parseArg(p, { ...args });
+  } else {
+    parseArg(p, args);
+    supplied.add(tok.value);
+  }
+}
+
+/** Lock the grammar at the first positional argument. Explicit defaults still occupy their slots. */
 export function parseRadialArgs(
   p: Parser,
   startSpan: ASTSourceSpan,
@@ -258,67 +260,56 @@ export function parseRadialArgs(
     from: null,
   };
 
-  let positionalMode:
-    'axis' | 'extent' | 'from-extent' | 'between' | 'bridge' | null = null;
-  const supplied = new Set<RadialPositionalSlot>();
+  let slots: readonly (keyof RadialArgs)[] | undefined;
+  let next = 0;
+  const supplied = new Set<string>();
   while (p.eat('COMMA')) {
     const tok = p.peek();
     if (p.check('RPAREN', 'EOF')) break;
     if (isRadialNamedArgStart(tok, p.peek(1))) {
-      const argName = p.advance().value;
-      p.advance(); // COLON
-      const parseArg = RADIAL_ARG_PARSERS[argName];
-      if (parseArg) {
-        const slot = argName as RadialPositionalSlot;
-        if (supplied.has(slot) || radialSlotIsSet(args, slot)) {
-          p.addError(
-            `radial operation got duplicate argument '${argName}'`,
-            tok.span,
-          );
-          parseArg(p, { ...args });
-        } else {
-          parseArg(p, args);
-          supplied.add(slot);
-        }
-      } else {
-        p.addError(`Unknown radial argument '${argName}'`, p.peek().span);
-        p.parseExpr();
-      }
+      parseNamedRadialArg(p, args, supplied);
       continue;
     }
-    positionalMode ??= radialPositionalMode(p, args);
-    parseRadialPositionalArg(p, args, positionalMode, supplied);
+    slots ??= positional[radialPositionalMode(p, args)];
+    while (next < slots.length && supplied.has(slots[next])) next++;
+    const slot = slots[next++];
+    if (!slot) {
+      const value = p.parseExpr();
+      p.addError(
+        'radial operation received too many positional arguments',
+        value.span,
+      );
+    } else {
+      RADIAL_ARG_PARSERS[slot](p, args);
+      supplied.add(slot);
+    }
   }
   return args;
 }
 
-/** Chooses the positional overload from the first input after the sketch. */
+/** An existing binding takes precedence over lookahead when named and positional forms mix. */
 function radialPositionalMode(
   p: Parser,
   args: RadialArgs,
-): 'axis' | 'extent' | 'from-extent' | 'between' | 'bridge' {
+): keyof typeof positional {
   if (args.axis !== null) return 'axis';
   if (args.between !== null) return 'between';
   if (args.to !== null || args.along !== null) return 'bridge';
-  return inferRadialPositionalMode(p, args);
+  return inferRadialMode(p, args.from !== null);
 }
 
-/** Infers the radial overload from its first unlabeled geometry input. */
-function inferRadialPositionalMode(
-  p: Parser,
-  args: RadialArgs,
-): 'axis' | 'extent' | 'from-extent' | 'between' | 'bridge' {
+/** A single placement can introduce an angle extent. Two require a bridge. */
+function inferRadialMode(p: Parser, hasFrom: boolean): keyof typeof positional {
   if (p.check('LPAREN')) return 'between';
-  if (isRadialPlacementStart(p)) {
-    return args.from !== null || nextRadialArgumentIsPlacement(p)
+  if (isPlacementAtOffset(p, 0)) {
+    return hasFrom || nextRadialArgumentIsPlacement(p)
       ? 'bridge'
       : 'from-extent';
   }
-  if (args.from !== null) return 'extent';
+  if (hasFrom) return 'extent';
   return isWorldAxisToken(p) ? 'axis' : 'extent';
 }
 
-/** Recognizes a bare world-axis token before choosing an explicit-axis overload. */
 function isWorldAxisToken(p: Parser): boolean {
   return (
     p.peek().kind === 'IDENT' &&
@@ -327,74 +318,7 @@ function isWorldAxisToken(p: Parser): boolean {
   );
 }
 
-/** Parses the next unlabelled radial slot in its overload's documented order. */
-function parseRadialPositionalArg(
-  p: Parser,
-  args: RadialArgs,
-  mode: 'axis' | 'extent' | 'from-extent' | 'between' | 'bridge',
-  supplied: Set<RadialPositionalSlot>,
-): void {
-  const slots = radialPositionalSlots(mode);
-  const next = slots.find(
-    (slot) => !supplied.has(slot) && !radialSlotIsSet(args, slot),
-  );
-  if (!next) {
-    const value = p.parseExpr();
-    p.addError(
-      'radial operation received too many positional arguments',
-      value.span,
-    );
-    return;
-  }
-  RADIAL_ARG_PARSERS[next](p, args);
-  supplied.add(next);
-}
-
-type RadialPositionalSlot =
-  | 'axis'
-  | 'angle'
-  | 'length'
-  | 'between'
-  | 'from'
-  | 'to'
-  | 'along'
-  | 'curve'
-  | 'direction'
-  | 'start'
-  | 'twist'
-  | 'taper'
-  | 'radius'
-  | 'sections';
-
-/** Returns the ordered slots supported by each radial call form. */
-function radialPositionalSlots(
-  mode: 'axis' | 'extent' | 'from-extent' | 'between' | 'bridge',
-): RadialPositionalSlot[] {
-  const options: RadialPositionalSlot[] = [
-    'curve',
-    'direction',
-    'start',
-    'twist',
-    'taper',
-    'radius',
-    'sections',
-  ];
-  if (mode === 'axis') return ['axis', 'angle', 'length', ...options];
-  if (mode === 'extent') return ['angle', 'length', ...options];
-  if (mode === 'from-extent') return ['from', 'angle', 'length', ...options];
-  if (mode === 'between') return ['between', ...options];
-  return ['from', 'to', 'along', ...options];
-}
-
-/** Recognizes an authored placement that can select an inferred radial axis. */
-function isRadialPlacementStart(p: Parser): boolean {
-  return (
-    p.check('AT_SIGN') ||
-    (p.peek().kind === 'IDENT' && p.peek(1).kind === 'DOT')
-  );
-}
-
-/** Distinguishes a positional placement bridge from a placement plus extent. */
+/** Commas inside selectors and local offsets do not separate bridge endpoints. */
 function nextRadialArgumentIsPlacement(p: Parser): boolean {
   let depth = 0;
   for (let offset = 0; ; offset++) {
@@ -406,7 +330,6 @@ function nextRadialArgumentIsPlacement(p: Parser): boolean {
   }
 }
 
-/** Checks for an argument-list boundary while scanning nested radial values. */
 function isEndOfRadialArgumentList(
   token: ReturnType<Parser['peek']>,
   depth: number,
@@ -414,7 +337,6 @@ function isEndOfRadialArgumentList(
   return token.kind === 'EOF' || (token.kind === 'RPAREN' && depth === 0);
 }
 
-/** Checks whether one scanned argument begins with a placement reference. */
 function isPlacementAtOffset(p: Parser, offset: number): boolean {
   const token = p.peek(offset);
   return (
@@ -423,7 +345,6 @@ function isPlacementAtOffset(p: Parser, offset: number): boolean {
   );
 }
 
-/** Updates nesting depth while scanning ahead to classify a radial overload. */
 function nextRadialScanDepth(
   depth: number,
   token: ReturnType<Parser['peek']>,
@@ -431,28 +352,4 @@ function nextRadialScanDepth(
   if (token.kind === 'LPAREN' || token.kind === 'LBRACKET') return depth + 1;
   if (token.kind === 'RPAREN' || token.kind === 'RBRACKET') return depth - 1;
   return depth;
-}
-
-/** Checks whether a radial slot has already been supplied positionally or by name. */
-function radialSlotIsSet(
-  args: RadialArgs,
-  slot: RadialPositionalSlot,
-): boolean {
-  const state: Record<RadialPositionalSlot, boolean> = {
-    axis: args.axis !== null,
-    angle: args.angle !== null,
-    length: args.length !== null,
-    between: args.between !== null,
-    from: args.from !== null,
-    to: args.to !== null,
-    along: args.along !== null,
-    curve: args.curve.kind !== 'natural',
-    direction: args.direction !== 'ccw',
-    start: args.start !== null,
-    twist: args.twist !== null,
-    taper: args.taper !== null,
-    radius: args.radius !== null,
-    sections: args.sections.kind !== 'auto',
-  };
-  return state[slot];
 }

@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file error-recovery-no-infinite-loops.test.ts
- * @purpose Tests error recovery no infinite loops behavior in the core in parser package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { parse } from '../../src/core/parser.js';
 

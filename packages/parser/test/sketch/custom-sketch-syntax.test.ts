@@ -1,36 +1,8 @@
-/**
- * @author Aidan Boissonneault
- * @file custom-sketch-syntax.test.ts
- * @purpose Tests custom sketch syntax behavior in the sketch in parser package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { parse } from '../../src/core/parser.js';
-import type { Program, SketchDecl } from '@bushscad/ir';
+import type { SketchDecl } from '@bushscad/ir';
 
-/**
- * Parses ok from the supplied source into the sketch representation.
- */
-function parseOk(source: string): Program {
-  const result = parse(source, 'custom-sketch.bscd');
-  expect(
-    result.errors,
-    `parse errors: ${result.errors.map((error) => error.message).join(', ')}`,
-  ).toHaveLength(0);
-  return result.ast;
-}
-
-/**
- * Returns the first sketch that matches the requested condition.
- */
-function firstSketch(ast: Program): SketchDecl {
-  const sketch = ast.statements.find(
-    (stmt): stmt is SketchDecl => stmt.kind === 'sketch',
-  );
-  if (!sketch) throw new Error('Expected sketch declaration');
-  return sketch;
-}
+import { firstSketch, parseOk } from '../fixtures/parse.js';
 
 describe('custom sketch syntax', () => {
   it('parses named, planted, anonymous, arc, and close path items', () => {

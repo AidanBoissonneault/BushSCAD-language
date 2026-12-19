@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file index.ts
- * @purpose Public entry point for IR package.
- * @last-edited October 6, 2026
- */
-
 export * from './ast/ast.js';
 export * from './shared/ir.js';
 export * from './shared/mesh-presentation.js';
@@ -38,7 +31,6 @@ export * from './geometry/wrapTypes.js';
 export * from './shared/uniqueNames.js';
 export * from './metadata/interaction-provenance.js';
 export * from './metadata/interaction-ids.js';
-export * from './metadata/interaction-lookup/entity-map.js';
 export * from './metadata/interaction-lookup/source-entities.js';
 export * from './metadata/interaction-source-links.js';
 export * from './metadata/interaction-source-spans.js';

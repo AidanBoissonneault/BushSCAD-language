@@ -1,302 +1,129 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-pattern-call.ts
- * @purpose Parses pattern call for the objects in parser package.
- * @last-edited October 6, 2026
- */
-
-import type {
-  ASTSourceSpan,
-  PatternLinearStmt,
-  PatternRadialStmt,
-} from '@bushscad/ir';
+import type { ASTSourceSpan } from '@bushscad/ir';
 import type { Parser } from '../../core/parser.js';
 import { tryParseNamedCallArg } from '../../expressions/parse-call-arguments.js';
 import { parseObjectTargetName } from '../../expressions/parse-names.js';
-import {
-  finalizeLinearPattern,
-  parseLinearPatternPositionalArg,
-  parsePatternSpacing,
-} from './linear/parse-linear-pattern.js';
-import {
-  finalizeRadialPattern,
-  parsePatternAround,
-  parseRadialPatternPositionalArg,
-} from './radial/parse-radial-pattern.js';
 import type { PatternCallArgs } from './types.js';
 
-/**
- * Parses the call-style pattern syntax with positional defaults and named slots.
- * Pattern declarations combine object names, enum modes, numeric arguments, and
- * face references, so they need statement-specific normalization rather than
- * the expression-only optional-argument helper.
- */
-export function parsePatternCallArgs(
-  p: Parser,
-  start: ASTSourceSpan,
-): PatternLinearStmt | PatternRadialStmt {
-  const args = defaultPatternCallArgs();
-  while (!p.check('RPAREN', 'EOF')) {
-    if (tryParsePatternNamedArg(p, args)) {
-      if (!p.eat('COMMA')) break;
-      continue;
-    }
-    parsePatternPositionalArg(p, args);
-    if (!p.eat('COMMA')) break;
-  }
-  return finalizePatternCall(p, args, start);
+type Slot = keyof PatternCallArgs;
+
+/** Combined spacing conflicts with either axis, while independent axes can coexist. */
+function occupied(args: PatternCallArgs, slot: Slot): boolean {
+  if (slot === 'spacing')
+    return args.spacingX !== null || args.spacingY !== null;
+  if (slot === 'spacingX' || slot === 'spacingY')
+    return args.spacing || args[slot] !== null;
+  return args[slot] !== null;
 }
 
-/**
- * Returns the default pattern call args used by this module.
- */
-function defaultPatternCallArgs(): PatternCallArgs {
-  return {
+/** Aliases share one handler. A duplicate must consume an expression without replacing the first binding. */
+function label(name: Slot) {
+  return (span: ASTSourceSpan, p: Parser, args: PatternCallArgs) => {
+    const slot = name === 'count' && args.mode !== 'radial' ? 'countX' : name;
+    if (occupied(args, slot)) {
+      p.addError(`pattern() got duplicate argument '${slot}'`, span);
+      p.parseExpr();
+    } else bind(p, args, slot);
+  };
+}
+
+const target = label('target'),
+  mode = label('mode'),
+  countX = label('countX'),
+  countY = label('countY'),
+  spacingX = label('spacingX'),
+  spacingY = label('spacingY'),
+  around = label('around');
+const LABELS = {
+  target,
+  object: target,
+  mode,
+  kind: mode,
+  type: mode,
+  count: label('count'),
+  countX,
+  x: countX,
+  count_x: countX,
+  countY,
+  y: countY,
+  count_y: countY,
+  spacing: label('spacing'),
+  spacingX,
+  spacing_x: spacingX,
+  spacingY,
+  spacing_y: spacingY,
+  around,
+  axis: around,
+};
+
+/** Positional and labeled slots must accept the same value syntax. */
+function bind(p: Parser, args: PatternCallArgs, slot: Slot): void {
+  switch (slot) {
+    case 'target':
+      args.target = parseObjectTargetName(p);
+      return;
+    case 'mode': {
+      const token = p.advance();
+      if (token.value !== 'linear' && token.value !== 'radial')
+        p.addError(`Unknown pattern mode '${token.value}'`, token.span);
+      args.mode = token.value === 'radial' ? 'radial' : 'linear';
+      return;
+    }
+    case 'around':
+      args.around = p.parseFaceRefFromIdent(p.expect('IDENT'));
+      return;
+    case 'spacing': {
+      const value = p.parseExpr();
+      args.spacing = true;
+      if (value.kind === 'tuple') {
+        args.spacingX = value.x;
+        args.spacingY = value.y;
+      } else args.spacingX = value;
+      return;
+    }
+    default:
+      args[slot] = p.parseExpr();
+  }
+}
+
+const LINEAR_SLOTS = ['countX', 'spacingX', 'countY'] as const;
+const RADIAL_SLOTS = ['count', 'around'] as const;
+
+/** Positional spacing needs only a free X slot, even when Y was supplied first. */
+function nextSlot(p: Parser, args: PatternCallArgs): Slot | null {
+  if (args.target === null) return 'target';
+  if (args.mode === null && p.check('LINEAR', 'RADIAL')) return 'mode';
+  const slots = args.mode === 'radial' ? RADIAL_SLOTS : LINEAR_SLOTS;
+  const slot = slots.find((key) => args[key] === null);
+  return slot === 'spacingX' ? 'spacing' : (slot ?? null);
+}
+
+/** Preserve argument order because a late mode changes the meaning of subsequent counts. */
+export function parsePatternCallArgs(p: Parser): PatternCallArgs {
+  const args: PatternCallArgs = {
     target: null,
-    mode: 'linear',
-    modeProvided: false,
-    supplied: new Set(),
+    mode: null,
     countX: null,
     countY: null,
+    spacing: false,
     spacingX: null,
     spacingY: null,
     count: null,
     around: null,
   };
-}
-
-/**
- * Attempts to parse pattern named arg and reports whether it succeeds.
- */
-function tryParsePatternNamedArg(p: Parser, args: PatternCallArgs): boolean {
-  return tryParseNamedCallArg(p, 'pattern', {
-    target: (span) =>
-      assignNamedPatternSlot(
-        p,
-        args,
-        'target',
-        span,
-        () => (args.target = parseObjectTargetName(p)),
-      ),
-    object: (span) =>
-      assignNamedPatternSlot(
-        p,
-        args,
-        'target',
-        span,
-        () => (args.target = parseObjectTargetName(p)),
-      ),
-    mode: (span) =>
-      assignNamedPatternSlot(p, args, 'mode', span, () =>
-        setPatternMode(args, parsePatternMode(p)),
-      ),
-    kind: (span) =>
-      assignNamedPatternSlot(p, args, 'mode', span, () =>
-        setPatternMode(args, parsePatternMode(p)),
-      ),
-    type: (span) =>
-      assignNamedPatternSlot(p, args, 'mode', span, () =>
-        setPatternMode(args, parsePatternMode(p)),
-      ),
-    x: (span) =>
-      assignNamedPatternSlot(
-        p,
-        args,
-        'countX',
-        span,
-        () => (args.countX = p.parseExpr()),
-      ),
-    countX: (span) =>
-      assignNamedPatternSlot(
-        p,
-        args,
-        'countX',
-        span,
-        () => (args.countX = p.parseExpr()),
-      ),
-    count_x: (span) =>
-      assignNamedPatternSlot(
-        p,
-        args,
-        'countX',
-        span,
-        () => (args.countX = p.parseExpr()),
-      ),
-    y: (span) =>
-      assignNamedPatternSlot(
-        p,
-        args,
-        'countY',
-        span,
-        () => (args.countY = p.parseExpr()),
-      ),
-    countY: (span) =>
-      assignNamedPatternSlot(
-        p,
-        args,
-        'countY',
-        span,
-        () => (args.countY = p.parseExpr()),
-      ),
-    count_y: (span) =>
-      assignNamedPatternSlot(
-        p,
-        args,
-        'countY',
-        span,
-        () => (args.countY = p.parseExpr()),
-      ),
-    count: (span) =>
-      assignNamedPatternSlot(
-        p,
-        args,
-        args.mode === 'radial' ? 'count' : 'countX',
-        span,
-        () => parsePatternCount(p, args),
-      ),
-    spacing: (span) =>
-      assignNamedPatternSlot(p, args, 'spacing', span, () =>
-        parsePatternSpacing(p, args),
-      ),
-    spacingX: (span) =>
-      assignNamedPatternSlot(
-        p,
-        args,
-        'spacingX',
-        span,
-        () => (args.spacingX = p.parseExpr()),
-      ),
-    spacing_x: (span) =>
-      assignNamedPatternSlot(
-        p,
-        args,
-        'spacingX',
-        span,
-        () => (args.spacingX = p.parseExpr()),
-      ),
-    spacingY: (span) =>
-      assignNamedPatternSlot(
-        p,
-        args,
-        'spacingY',
-        span,
-        () => (args.spacingY = p.parseExpr()),
-      ),
-    spacing_y: (span) =>
-      assignNamedPatternSlot(
-        p,
-        args,
-        'spacingY',
-        span,
-        () => (args.spacingY = p.parseExpr()),
-      ),
-    around: (span) =>
-      assignNamedPatternSlot(
-        p,
-        args,
-        'around',
-        span,
-        () => (args.around = parsePatternAround(p)),
-      ),
-    axis: (span) =>
-      assignNamedPatternSlot(
-        p,
-        args,
-        'around',
-        span,
-        () => (args.around = parsePatternAround(p)),
-      ),
-  });
-}
-
-/** Assigns a named pattern value once and reports duplicate aliases. */
-function assignNamedPatternSlot(
-  p: Parser,
-  args: PatternCallArgs,
-  slot: string,
-  span: ASTSourceSpan,
-  assign: () => void,
-): void {
-  const spacingDuplicate =
-    slot === 'spacing' &&
-    (args.supplied.has('spacingX') || args.supplied.has('spacingY'));
-  const duplicateSpacing =
-    (slot === 'spacingX' || slot === 'spacingY') &&
-    args.supplied.has('spacing');
-  if (args.supplied.has(slot) || spacingDuplicate || duplicateSpacing) {
-    p.addError(`pattern() got duplicate argument '${slot}'`, span);
-    p.parseExpr();
-    return;
+  while (!p.check('RPAREN', 'EOF')) {
+    if (!tryParseNamedCallArg(p, 'pattern', LABELS, p, args)) {
+      const slot = nextSlot(p, args);
+      if (slot) bind(p, args, slot);
+      else {
+        const extra = p.parseExpr();
+        const limit = args.mode === 'radial' ? 2 : 3;
+        p.addError(
+          `pattern(${args.mode ?? 'linear'}) accepts at most ${limit} value arguments`,
+          extra.span,
+        );
+      }
+    }
+    if (!p.eat('COMMA')) break;
   }
-  args.supplied.add(slot);
-  assign();
+  return args;
 }
-
-/**
- * Parses pattern count from the supplied source into the objects representation.
- */
-function parsePatternCount(p: Parser, args: PatternCallArgs): void {
-  if (args.mode === 'radial') args.count = p.parseExpr();
-  else args.countX = p.parseExpr();
-}
-
-/** Records an explicitly selected linear or radial pattern form. */
-function setPatternMode(
-  args: PatternCallArgs,
-  mode: 'linear' | 'radial',
-): void {
-  args.mode = mode;
-  args.modeProvided = true;
-  args.supplied.add('mode');
-}
-
-/**
- * Parses pattern positional arg from the supplied source into the objects representation.
- */
-function parsePatternPositionalArg(p: Parser, args: PatternCallArgs): void {
-  if (!args.target && !args.supplied.has('target')) {
-    args.target = parseObjectTargetName(p);
-    args.supplied.add('target');
-    return;
-  }
-  if (!args.modeProvided && isPatternModeToken(p)) {
-    setPatternMode(args, parsePatternMode(p));
-    return;
-  }
-  if (args.mode === 'radial') parseRadialPatternPositionalArg(p, args);
-  else parseLinearPatternPositionalArg(p, args);
-}
-
-/**
- * Parses pattern mode from the supplied source into the objects representation.
- */
-function parsePatternMode(p: Parser): 'linear' | 'radial' {
-  const tok = p.advance();
-  if (tok.value === 'linear') return 'linear';
-  if (tok.value === 'radial') return 'radial';
-  p.addError(`Unknown pattern mode '${tok.value}'`, tok.span);
-  return 'linear';
-}
-
-/**
- * Returns whether the input meets the `pattern mode token` condition.
- */
-function isPatternModeToken(p: Parser): boolean {
-  return p.peek().kind === 'LINEAR' || p.peek().kind === 'RADIAL';
-}
-
-/**
- * Handles finalize pattern call in the objects flow.
- */
-function finalizePatternCall(
-  p: Parser,
-  args: PatternCallArgs,
-  start: ASTSourceSpan,
-): PatternLinearStmt | PatternRadialStmt {
-  const target = args.target ?? '';
-  if (!args.target) p.addError('pattern() requires target', p.spanFrom(start));
-  if (args.mode === 'radial')
-    return finalizeRadialPattern(p, args, start, target);
-  return finalizeLinearPattern(p, args, start, target);
-}
-

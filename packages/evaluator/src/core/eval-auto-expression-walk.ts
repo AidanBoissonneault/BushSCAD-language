@@ -1,18 +1,6 @@
-/**
- * @author Aidan Boissonneault
- * @file eval-auto-expression-walk.ts
- * @purpose Evaluates auto expression walk for the core in evaluator package.
- * @last-edited October 6, 2026
- */
+import type { Expr } from '@bushscad/ir';
 
-import type { AutoExpr, Expr } from '@bushscad/ir';
-
-/**
- * Returns direct child expressions for evaluator tree walks.
- *
- * This traversal is shared by expression evaluation and `within` loop planning,
- * and stays pure to avoid evaluator import cycles.
- */
+/** Both parent-face sizing and loop spacing must discover slots in the same order. */
 export function exprChildren(e: Expr): Expr[] {
   switch (e.kind) {
     case 'binary':
@@ -40,28 +28,6 @@ export function exprChildren(e: Expr): Expr[] {
   }
 }
 
-/** True if the expression tree contains an `auto` keyword anywhere. */
-export function exprContainsAuto(e: Expr): boolean {
-  if (e.kind === 'auto') return true;
-  return exprChildren(e).some(exprContainsAuto);
-}
-
-/** Every `auto` node in an expression tree, in source order. */
-export function autoNodesIn(e: Expr): AutoExpr[] {
-  if (e.kind === 'auto') return [e];
-  return exprChildren(e).flatMap(autoNodesIn);
-}
-
-/**
- * Handles count auto in the core flow.
- */
-export function countAuto(e: Expr): number {
-  return autoNodesIn(e).length;
-}
-
-/**
- * Handles pos expr children in the core flow.
- */
 function posExprChildren(e: Extract<Expr, { kind: 'pos' }>): Expr[] {
   const out: Expr[] = [];
   for (const x of [e.x, e.y, e.radius, e.angle, e.offset]) {

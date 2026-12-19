@@ -1,16 +1,5 @@
-/**
- * @author Aidan Boissonneault
- * @file profileSelection.ts
- * @purpose Provides profile selection behavior for the sketch in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { IRPrimitive } from './sketchIr.js';
 
-/**
- * The profile variant of an IR primitive, used where sketch-preview code needs profile-specific
- * geometry.
- */
 type ProfilePrimitive = Extract<IRPrimitive, { kind: 'profile' }>;
 
 /** A profile together with local translations applied by `sketchAt` wrappers. */
@@ -21,7 +10,6 @@ export type IRProfileSelectionSource = {
 };
 
 /**
- * Finds selectable profile metadata beneath local sketch translations.
  * Body names belong to the underlying solved profile, while face construction
  * must still preserve every authored `at (x, y)` wrapper around that profile.
  */

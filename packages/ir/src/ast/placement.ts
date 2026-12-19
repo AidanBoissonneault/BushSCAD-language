@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file placement.ts
- * @purpose Provides placement behavior for the ast in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { ASTSourceSpan } from './sourceSpan.js';
 import type {
   Expr,
@@ -12,9 +5,8 @@ import type {
   PosRef,
   RepeatableSpatialRef,
 } from './expressions.js';
-export type { CallStatement } from './statements/call.js';
+export type { CallStatement } from './control-flow.js';
 
-/** Component placement node used inside component and part bodies. */
 export type PlaceStatement = {
   kind: 'place';
   component: string;
@@ -28,9 +20,6 @@ export type PlaceStatement = {
   span: ASTSourceSpan;
 };
 
-/**
- * Placement rotation is tagged by kind: 'default' carries angle and 'axes' carries x, y, z.
- */
 export type PlacementRotation =
   | {
       kind: 'default';
@@ -45,14 +34,8 @@ export type PlacementRotation =
       span: ASTSourceSpan;
     };
 
-/**
- * Rotate axis ref accepts 'x', 'y', 'z', and FaceRef.
- */
 export type RotateAxisRef = 'x' | 'y' | 'z' | FaceRef;
 
-/**
- * Rotate statement, including operation kind, target, angle, around, and span.
- */
 export type RotateStatement = {
   kind: 'rotate';
   target: string;
@@ -61,9 +44,6 @@ export type RotateStatement = {
   span: ASTSourceSpan;
 };
 
-/**
- * Anchor decl, including operation kind, name, point, and span.
- */
 export type AnchorDecl = {
   kind: 'anchor';
   name: string;
@@ -71,9 +51,6 @@ export type AnchorDecl = {
   span: ASTSourceSpan;
 };
 
-/**
- * Plane decl, including operation kind, name, offset, from, and span.
- */
 export type PlaneDecl = {
   kind: 'plane';
   name: string;
@@ -82,16 +59,10 @@ export type PlaneDecl = {
   span: ASTSourceSpan;
 };
 
-/**
- * Target for metadata is tagged by kind: 'part' and 'object' carries name.
- */
 export type MetadataTarget =
   | { kind: 'part' }
   | { kind: 'object'; name: string };
 
-/**
- * Metadata assignment, including operation kind, target, property, display value, and span.
- */
 export type MetadataAssignment = {
   kind: 'metadata';
   target: MetadataTarget;
@@ -100,9 +71,6 @@ export type MetadataAssignment = {
   span: ASTSourceSpan;
 };
 
-/**
- * Pattern linear stmt, including operation kind, target, count x, count y, and spacing x.
- */
 export type PatternLinearStmt = {
   kind: 'patternLinear';
   target: string;
@@ -113,9 +81,6 @@ export type PatternLinearStmt = {
   span: ASTSourceSpan;
 };
 
-/**
- * Pattern radial stmt, including operation kind, target, count, around, and span.
- */
 export type PatternRadialStmt = {
   kind: 'patternRadial';
   target: string;
@@ -124,18 +89,11 @@ export type PatternRadialStmt = {
   span: ASTSourceSpan;
 };
 
-/**
- * Mirror plane is tagged by kind: 'world' carries axis, 'named' carries name, and 'faceRef'
- * carries ref.
- */
 export type MirrorPlane =
   | { kind: 'world'; axis: 'X' | 'Y' | 'Z' }
   | { kind: 'named'; name: string }
   | { kind: 'faceRef'; ref: FaceRef };
 
-/**
- * Mirror stmt, including operation kind, target, across, and span.
- */
 export type MirrorStmt = {
   kind: 'mirror';
   target: string;
@@ -143,18 +101,11 @@ export type MirrorStmt = {
   span: ASTSourceSpan;
 };
 
-/**
- * Transform op is tagged by kind: 'translate' carries x, y, z, 'rotate' carries angle, around,
- * and 'scale' carries factor.
- */
 export type TransformOp =
   | { kind: 'translate'; x: Expr | null; y: Expr | null; z: Expr | null }
   | { kind: 'rotate'; angle: Expr; around: RotateAxisRef }
   | { kind: 'scale'; factor: Expr };
 
-/**
- * Transform stmt, including operation kind, target, operation, and span.
- */
 export type TransformStmt = {
   kind: 'transform';
   target: string;

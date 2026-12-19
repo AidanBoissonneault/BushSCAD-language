@@ -1,14 +1,6 @@
-/**
- * @author Aidan Boissonneault
- * @file pathBodyExpressions.ts
- * @purpose Provides path body expressions behavior for the ast in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { Expr } from './expressions.js';
 import type { ASTSourceSpan } from './sourceSpan.js';
 
-/** Region-set expression used to name or ignore bodies within a path sketch. */
 export type PathBodyExpression = PathBodyRef | PathBodyLoop | PathBodyBoolean;
 
 /** Refers to a prior body alias, or to a feature loop when no alias exists. */
@@ -25,7 +17,6 @@ export type PathBodyLoop = {
   span: ASTSourceSpan;
 };
 
-/** Combines path body region sets with CAD-style boolean operations. */
 export type PathBodyBoolean = {
   kind: 'pathBodyBoolean';
   op: 'union' | 'subtract' | 'intersect';
@@ -34,7 +25,6 @@ export type PathBodyBoolean = {
   span: ASTSourceSpan;
 };
 
-/** Names a reusable body expression inside `path(...)`. */
 export type PathBodyExpressionDecl = {
   kind: 'bodyExpression';
   name: string;

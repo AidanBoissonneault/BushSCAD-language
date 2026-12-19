@@ -32,6 +32,12 @@ export function parseServiceMessageLine(line: string): ServiceMessage {
 /** Validates the stable envelope and discriminants of a service message. */
 export function parseServiceMessage(value: unknown): ServiceMessage {
   const record = objectRecord(value, 'Compiler service message');
+  if (record.kind === 'comparison-progress') {
+    integer(record.id, 'Comparison request id');
+    if (!['base', 'target', 'geometry'].includes(String(record.phase)))
+      throw new TypeError('Invalid comparison phase.');
+    return record as Extract<ServiceMessage, { kind: 'comparison-progress' }>;
+  }
   if (record.kind === 'pool-status') return parsePoolMessage(record);
   if (record.kind === 'occt-trace') return parseTraceMessage(record);
   return parseResponse(record);
@@ -150,7 +156,9 @@ function stringValue(value: unknown, label: string): string {
  */
 function responseKind(value: unknown): ServiceResponse['kind'] {
   if (
-    !['check', 'preview', 'export', 'exportDrawings'].includes(String(value))
+    !['check', 'preview', 'export', 'exportDrawings', 'compare'].includes(
+      String(value),
+    )
   ) {
     throw new TypeError('Invalid compiler response kind.');
   }

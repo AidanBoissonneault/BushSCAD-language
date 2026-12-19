@@ -1,14 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file template-string-escapes.ts
- * @purpose Decodes escaped characters and code points in template string literals.
- * @last-edited October 6, 2026
- */
-
-/**
- * Decoded template escape, including display value, length, and valid.
- */
-
 export type DecodedTemplateEscape = {
   value: string;
   length: number;
@@ -25,12 +14,7 @@ const SIMPLE_ESCAPES: Readonly<Record<string, string>> = {
   v: '\v',
 };
 
-/**
- * Decodes one JavaScript/TypeScript template-literal escape.
- *
- * The lexer owns cursor movement, so this pure helper returns both the cooked
- * value and the number of source characters that belong to the escape.
- */
+/** The lexer needs the source width separately because cooked text can shrink or disappear. */
 export function decodeTemplateEscape(
   source: string,
   start: number,
@@ -50,10 +34,10 @@ export function decodeTemplateEscape(
       escaped === '0' && /[0-9]/.test(source[start + 2] ?? '');
     return { value: simple, length: 2, valid: !decimalAfterZero };
   }
-  if (escaped === 'x') return decodeFixedHex(source, start, 2, 4);
+  if (escaped === 'x') return decodeFixedHex(source, start, 2);
   if (escaped === 'u') {
     if (source[start + 2] === '{') return decodeCodePoint(source, start);
-    return decodeFixedHex(source, start, 4, 6);
+    return decodeFixedHex(source, start, 4);
   }
   return {
     value: escaped,
@@ -62,29 +46,24 @@ export function decodeTemplateEscape(
   };
 }
 
-/**
- * Handles decode fixed hex in the core flow.
- */
+/** On malformed input leave the digits for the next template text span. */
 function decodeFixedHex(
   source: string,
   start: number,
-  digits: number,
-  length: number,
+  digits: 2 | 4,
 ): DecodedTemplateEscape {
   const raw = source.slice(start + 2, start + 2 + digits);
-  if (!new RegExp(`^[0-9a-fA-F]{${digits}}$`).test(raw)) {
+  if (raw.length !== digits || !/^[0-9a-fA-F]+$/.test(raw)) {
     return { value: source[start + 1] ?? '', length: 2, valid: false };
   }
   return {
     value: String.fromCodePoint(Number.parseInt(raw, 16)),
-    length,
+    length: digits + 2,
     valid: true,
   };
 }
 
-/**
- * Handles decode code point in the core flow.
- */
+/** Reject out-of-range values before fromCodePoint can throw during editing. */
 function decodeCodePoint(source: string, start: number): DecodedTemplateEscape {
   const close = source.indexOf('}', start + 3);
   const raw = close < 0 ? '' : source.slice(start + 3, close);

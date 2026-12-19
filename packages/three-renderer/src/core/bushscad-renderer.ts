@@ -6,6 +6,11 @@
  */
 
 import * as THREE from 'three';
+import {
+  ModelComparisonLayer,
+  type ComparisonMeshes,
+  type ComparisonDisplay,
+} from '../scene/model-comparison-layer.js';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type {
   InteractionSketchInstance,
@@ -46,6 +51,8 @@ import {
  * presentation, guides, lighting, and frame loop for one host canvas.
  */
 export class BushSCADRenderer {
+  private readonly comparison = new ModelComparisonLayer();
+  private comparing = false;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private renderer: THREE.WebGLRenderer;
@@ -69,6 +76,7 @@ export class BushSCADRenderer {
   constructor(canvas: HTMLCanvasElement) {
     const surface = createRendererSurface(canvas);
     this.scene = surface.scene;
+    this.scene.add(this.comparison.group);
     this.camera = surface.camera;
     this.renderer = surface.renderer;
     this.studio = new StudioLighting(this.scene, this.renderer);
@@ -80,7 +88,7 @@ export class BushSCADRenderer {
     this.modelPointer = new ModelPointerController(
       canvas,
       this.camera,
-      () => this.modelInteraction.interactiveObjects(),
+      () => (this.comparing ? [] : this.modelInteraction.interactiveObjects()),
       () => this.interactionSnapshot,
     );
 
@@ -155,6 +163,30 @@ export class BushSCADRenderer {
    */
   setModelPointerCallbacks(callbacks: ModelPointerCallbacks): void {
     this.modelPointer.setCallbacks(callbacks);
+  }
+
+  /** Enters comparison mode without altering the live model or its placements. */
+  setComparison(meshes: ComparisonMeshes | null): void {
+    this.comparing = meshes !== null;
+    this.modelScene.group.visible = !this.comparing;
+    this.comparison.group.visible = this.comparing;
+    this.comparison.setMeshes(meshes ?? { common: [], added: [], removed: [] });
+    this.renderer.localClippingEnabled = this.comparing;
+    this.updateModelBounds();
+  }
+
+  /** Applies category controls without rebuilding comparison geometry. */
+  setComparisonDisplay(display: ComparisonDisplay): void {
+    this.comparison.setDisplay(display);
+  }
+
+  /** Fits all three categories, independent of their visibility switches. */
+  fitComparison(): void {
+    if (!this.comparison.bounds.isEmpty())
+      this.focusEntity(this.comparison.bounds, {
+        reducedMotion: true,
+        fit: true,
+      });
   }
 
   /**
@@ -369,6 +401,7 @@ export class BushSCADRenderer {
    * Releases the owned resources held by this object.
    */
   dispose(): void {
+    this.comparison.dispose();
     this.frameLoop.dispose();
     this.modelPointer.dispose();
     this.cameraNavigation.dispose();
@@ -386,7 +419,10 @@ export class BushSCADRenderer {
    * Updates model bounds while preserving unrelated state.
    */
   private updateModelBounds(): void {
-    this.studio.updateBounds(this.modelScene.group, this.renderingStyle);
-    this.viewportReferences.update(this.modelScene.group);
+    const group = this.comparing
+      ? this.comparison.group
+      : this.modelScene.group;
+    this.studio.updateBounds(group, this.renderingStyle);
+    this.viewportReferences.update(group);
   }
 }

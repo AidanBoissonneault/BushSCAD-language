@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file example-20-5-reusable-bracket-with-anchor.test.ts
- * @purpose Tests example 20 5 reusable bracket with anchor behavior in the core in parser package.
- * @last-edited October 6, 2026
- */
-
 import type {
   AnchorDecl,
   ExportDecl,
@@ -16,7 +9,7 @@ import type {
   SketchDecl,
 } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
-import { component } from '../fixtures/component-selectors.js';
+import { part as component } from '../fixtures/part-selectors.js';
 import { faceChain } from '../fixtures/face-ref-format.js';
 import { parseOk } from '../fixtures/parse.js';
 
@@ -73,7 +66,7 @@ part frame {
     ) as SketchDecl;
     expect(sketch.primitive.kind).toBe('rect');
     if (sketch.primitive.kind === 'rect') {
-      expect(sketch.primitive.width.kind).toBe('binary'); // this.width - 4
+      expect(sketch.primitive.width).toMatchObject({ kind: 'binary', op: '-' });
     }
   });
 

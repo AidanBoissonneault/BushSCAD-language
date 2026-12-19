@@ -1,17 +1,33 @@
-/**
- * @author Aidan Boissonneault
- * @file profileRegions.test.ts
- * @purpose Tests profile regions behavior in the geometry in IR package.
- * @last-edited October 6, 2026
- */
-
 import {
+  detectProfileLoops,
   profileSegmentsAreClosed,
   type IRProfileSegment,
 } from '../../src/index.js';
 import { describe, expect, it } from 'vitest';
 
 describe('profile segment closure', () => {
+  it('ignores construction gaps without counting a disconnected open chain', () => {
+    const edge: IRProfileSegment = {
+      kind: 'line',
+      name: 'base',
+      from: [-10, 0],
+      to: [10, 0],
+    };
+    const guide: IRProfileSegment = {
+      kind: 'line',
+      name: 'guide',
+      from: [0, 0],
+      to: [0, 4],
+      construction: true,
+    };
+    const cap = arc('cap', [10, 0], [-10, 0]);
+    const closed = [edge, guide, cap];
+    expect(profileSegmentsAreClosed(closed)).toBe(true);
+    const withGap = [{ ...guide, construction: false }, ...closed];
+    expect(profileSegmentsAreClosed(withGap)).toBe(false);
+    expect(detectProfileLoops(withGap)).toEqual(detectProfileLoops(closed));
+  });
+
   it('accepts a shuffled full-circle arc loop', () => {
     expect(
       profileSegmentsAreClosed([
@@ -35,9 +51,6 @@ describe('profile segment closure', () => {
   });
 });
 
-/**
- * Creates an arc from its center, radius, and angular limits.
- */
 function arc(
   name: string,
   from: [number, number],

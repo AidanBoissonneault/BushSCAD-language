@@ -1,30 +1,16 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-rect-side-names.ts
- * @purpose Parses rect side names for the sketch in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { Expr, RectSide, RectSideNames } from '@bushscad/ir';
 import type { Parser } from '../core/parser.js';
 
 const RECT_SIDES = ['bottom', 'right', 'top', 'left'] as const;
 
-/**
- * Optional fields from Record<RectSide, Expr> used for rect side args.
- */
 type RectSideArgs = Partial<Record<RectSide, Expr>>;
 
-/**
- * Converts rectangle side arguments from parser expressions into name metadata.
- * Side aliases look like identifiers in source but name generated geometry;
- * storing them as strings prevents the resolver from treating them as variables.
- */
+/** Bare names label sides without introducing variable references. */
 export function parseRectSideNames(
   p: Parser,
   args: RectSideArgs,
 ): RectSideNames | undefined {
-  const sideNames: RectSideNames = {};
+  let sideNames: RectSideNames | undefined;
   for (const side of RECT_SIDES) {
     const value = args[side];
     if (!value) continue;
@@ -35,13 +21,14 @@ export function parseRectSideNames(
       );
       continue;
     }
+    sideNames ??= {};
     sideNames[side] = value.name;
   }
-  validateEffectiveSideNames(p, sideNames, args);
-  return Object.keys(sideNames).length > 0 ? sideNames : undefined;
+  if (sideNames) validateEffectiveSideNames(p, sideNames, args);
+  return sideNames;
 }
 
-/** Ensures aliases do not collide with another alias or an unchanged side. */
+/** An alias must also be distinct from every unchanged side. */
 function validateEffectiveSideNames(
   p: Parser,
   sideNames: RectSideNames,

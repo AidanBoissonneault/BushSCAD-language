@@ -1,21 +1,11 @@
-/**
- * @author Aidan Boissonneault
- * @file compact-primitive-dimensions.test.ts
- * @purpose Tests compact primitive dimensions behavior in the sketch in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { SketchDecl } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { parse } from '../../../src/core/parser.js';
 
-/**
- * Compacts sketch while preserving its values.
- */
+import { parseOk } from '../../fixtures/parse.js';
+
 function compactSketch(source: string): SketchDecl {
-  const result = parse(source, 'compact-dimensions.bscd');
-  expect(result.errors.map((error) => error.message)).toEqual([]);
-  const sketch = result.ast.statements.find(
+  const sketch = parseOk(source).statements.find(
     (item): item is SketchDecl => item.kind === 'sketch',
   );
   if (!sketch) throw new Error('Expected sketch declaration');
@@ -23,6 +13,15 @@ function compactSketch(source: string): SketchDecl {
 }
 
 describe('compact primitive dimensions', () => {
+  it('reports ambiguity before assigning a dimension to either rectangle', () => {
+    const result = parse(
+      'sketch plate = rect(1,2)+rect(3,4); @plate.top = 5;',
+      'test.bscd',
+    );
+    expect(result.errors.map((e) => e.message)).toEqual([
+      "Compact dimension reference 'top' is ambiguous",
+    ]);
+  });
   it('keeps deferred rectangle sizes and exterior dimension offsets', () => {
     const sketch = compactSketch(`
 sketch plate = rect(_, 44.384) at (42.796, 22.192);

@@ -1,20 +1,8 @@
-/**
- * @author Aidan Boissonneault
- * @file parse.ts
- * @purpose Tests parse behavior in the fixtures in parser package.
- * @last-edited October 6, 2026
- */
-
-import type { Program } from '@bushscad/ir';
+import type { PartDecl, Program, SketchDecl } from '@bushscad/ir';
 import { parse } from '../../src/core/parser.js';
+import { part } from './part-selectors.js';
 
-/**
- * Parses a BushSCAD source snippet and throws on parse errors.
- *
- * Why:
- * Parser tests usually assert AST shape, so this keeps parse-failure reporting
- * consistent without repeating boilerplate in each test.
- */
+/** Fail before checking AST shape if recovery produced a partial tree. */
 export function parseOk(src: string): Program {
   const result = parse(src, 'test.bscd');
   if (result.errors.length > 0) {
@@ -23,4 +11,21 @@ export function parseOk(src: string): Program {
     );
   }
   return result.ast;
+}
+
+/** Recovery tests need every diagnostic even when the parser returns a partial tree. */
+export function parseErrors(source: string): string[] {
+  return parse(source, 'test.bscd').errors.map((error) => error.message);
+}
+
+/** Require a valid enclosing part before inspecting nested operations. */
+export function parsePart(source: string, name = 'p'): PartDecl {
+  return part(parseOk(source), name);
+}
+
+/** Fail at lookup if recovery skipped the declaration under test. */
+export function firstSketch(ast: Program): SketchDecl {
+  const sketch = ast.statements.find((stmt) => stmt.kind === 'sketch');
+  if (!sketch) throw new Error('Expected a sketch declaration');
+  return sketch;
 }

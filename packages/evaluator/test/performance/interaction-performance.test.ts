@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file interaction-performance.test.ts
- * @purpose Tests interaction performance behavior in the performance in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { evalOk } from '../core/test-support.js';
 
@@ -12,6 +5,17 @@ const PROVENANCE_BUDGET_MS = 1_500;
 const TRANSFER_BUDGET_MS = 100;
 
 describe('interaction provenance performance', () => {
+  it('keeps each generated profile linked to its own authored definition', () => {
+    const snapshot = evalOk(interactionSource(12)).program.interaction!;
+    expect(snapshot.sketchDefinitions).toHaveLength(1);
+    const ids = snapshot.entities
+      .filter((entity) => entity.kind === 'sketch')
+      .map((entity) => entity.id);
+    expect(ids).toHaveLength(12);
+    expect(snapshot.sketchDefinitions?.[0]?.entityIds).toEqual(ids);
+    expect(snapshot.sketchInstances?.[0]?.entityIds).toEqual(ids.slice(0, 1));
+  });
+
   it.each([
     ['small', 1],
     ['large', 240],
@@ -43,9 +47,7 @@ describe('interaction provenance performance', () => {
   );
 });
 
-/**
- * Builds the interaction data required by the current scene.
- */
+/** Reusing one authored profile stresses the cost of linking loop instances. */
 function interactionSource(instanceCount: number): string {
   return `
 part interaction_scale {

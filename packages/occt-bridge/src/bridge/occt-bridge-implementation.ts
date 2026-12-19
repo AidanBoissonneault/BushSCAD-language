@@ -17,7 +17,10 @@ import { deleteBuiltPartShapes } from '../mesh/material-shapes.js';
 
 import { buildFailureResult } from './build-failure-result.js';
 
-import { serializeNativeBrep } from './native-brep-artifacts.js';
+import {
+  serializeNativeBrep,
+  deserializeNativeBrep,
+} from './native-brep-artifacts.js';
 
 import { isOcctError, occtError } from '../core/occt-errors.js';
 
@@ -38,6 +41,13 @@ import {
   componentPreparationError,
 } from './occt-bridge-base.js';
 import type { OcctBuildOptions } from './occt-bridge-base.js';
+
+import { partitionByPart } from '../core/program-utils.js';
+import {
+  compareSolids,
+  type SolidComparison,
+  type PreparedComparisonRevision,
+} from '../operations/compare-solids.js';
 
 export class OcctBridgeImplementation extends PathSweepBridge {
   constructor(oc: OC) {
@@ -84,6 +94,91 @@ export class OcctBridgeImplementation extends PathSweepBridge {
     } catch (e) {
       return buildFailureResult(e, trace, startedAt);
     }
+  }
+
+  /** Builds revisions with isolated assets and retains final shapes only for comparison. */
+  prepareComparison(input: {
+    program: IRProgram;
+    assets: CompileAssets;
+  }): PreparedComparisonRevision {
+    if (input.program.ops.length === 0)
+      return { format: 'occt-comparison-v1', shapes: [] };
+    if (
+      input.program.ops.every(
+        (op) => op.kind === 'sketch' || op.kind === 'part',
+      )
+    )
+      throw new Error(
+        'Git Difference does not support sketch-only or drawing-only output.',
+      );
+    if (
+      input.program.ops.some(
+        (op) => op.kind === 'surface' || op.kind === 'surfaceOffset',
+      )
+    )
+      throw new Error(
+        'Git Difference supports solid models only; open surfaces are unsupported.',
+      );
+    this.installAssets(input.assets);
+    const built = this.buildGroupsWithPartLabels(
+      partitionByPart(input.program.ops),
+      input.program.workplane ?? 'XY',
+    ).parts;
+    try {
+      if (
+        built.some((part) =>
+          part.materialShapes.some((entry) => entry.isOpenSurface),
+        )
+      )
+        throw new Error(
+          'Git Difference supports solid models only; open surfaces are unsupported.',
+        );
+      const shapes = built.flatMap((part) =>
+        part.materialShapes.map((entry) => entry.shape),
+      );
+      if (shapes.length === 0)
+        throw new Error(
+          'Git Difference does not support sketch-only or drawing-only output.',
+        );
+      return {
+        format: 'occt-comparison-v1',
+        shapes: shapes.map((shape) => serializeNativeBrep(this.oc, shape)),
+      };
+    } finally {
+      deleteBuiltPartShapes(built);
+    }
+  }
+
+  /** Restores lossless native artifacts and owns every native handle until comparison finishes. */
+  comparePrepared(
+    base: PreparedComparisonRevision | null,
+    target: PreparedComparisonRevision,
+  ): SolidComparison {
+    const owned: OC[] = [];
+    const load = (revision: PreparedComparisonRevision | null): OC[] =>
+      (revision?.shapes ?? []).map((data) => {
+        const shape = deserializeNativeBrep(this.oc, data);
+        owned.push(shape);
+        return shape;
+      });
+    try {
+      return compareSolids(this.oc, load(base), load(target), (shape) =>
+        this.extractMesh(shape),
+      );
+    } finally {
+      for (const shape of owned) shape.delete();
+    }
+  }
+
+  /** Builds both revisions through the same native artifact path used by the comparison cache. */
+  compare(
+    base: { program: IRProgram; assets: CompileAssets } | null,
+    target: { program: IRProgram; assets: CompileAssets },
+  ): SolidComparison {
+    return this.comparePrepared(
+      base ? this.prepareComparison(base) : null,
+      this.prepareComparison(target),
+    );
   }
 
   /** Builds one self-contained positive component and returns native BRep. */

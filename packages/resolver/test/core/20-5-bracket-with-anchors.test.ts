@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file 20-5-bracket-with-anchors.test.ts
- * @purpose Tests 20 5 bracket with anchors behavior in the core in resolver package.
- * @last-edited October 6, 2026
- */
-
 import { describe, it } from 'vitest';
 import { resolveOk } from './test-support.js';
 

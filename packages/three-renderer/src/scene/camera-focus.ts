@@ -12,6 +12,8 @@ import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js
  * Options for camera focus, including reduced motion and duration milliseconds.
  */
 export type CameraFocusOptions = {
+  /** Also zooms inward to frame bounds; ordinary entity focus preserves current distance. */
+  readonly fit?: boolean;
   readonly reducedMotion?: boolean;
   readonly durationMs?: number;
 };
@@ -56,10 +58,8 @@ export class CameraFocus {
     const currentDistance = Math.max(direction.length(), 1);
     direction.normalize();
     const sphere = bounds.getBoundingSphere(new THREE.Sphere());
-    const distance = Math.max(
-      currentDistance,
-      fitDistance(this.camera, sphere.radius),
-    );
+    const fitted = fitDistance(this.camera, sphere.radius);
+    const distance = options.fit ? fitted : Math.max(currentDistance, fitted);
     const endPosition = endTarget.clone().addScaledVector(direction, distance);
     const duration = options.reducedMotion
       ? 0

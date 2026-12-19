@@ -1,13 +1,6 @@
-/**
- * @author Aidan Boissonneault
- * @file interaction-source-links.ts
- * @purpose Provides interaction source links behavior for the metadata in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { SourceSpan } from '../shared/ir-core.js';
 import {
-  renderedDownstreamEntityIds,
+  downstreamEntityIds,
   renderedResultEntityIdsForEffect,
 } from './interaction-effect-results.js';
 export {
@@ -15,6 +8,7 @@ export {
   renderedResultEntityIdsForEffect,
 } from './interaction-effect-results.js';
 import {
+  indexRenderedTargets,
   renderedOrOwnerTargetsForEntity,
   renderedTargetsForEntity,
 } from './interaction-lookup/rendered-targets.js';
@@ -35,19 +29,9 @@ import {
 } from './interaction-source-spans.js';
 import { preferredDeclarationEntities } from './interaction-declaration-entities.js';
 
-/**
- * Accepted values for interaction source link kind are 'reference-member', 'declaration',
- * 'invocation', and 'effect'.
- */
 export type InteractionSourceLinkKind =
-  | 'reference-member'
-  | 'declaration'
-  | 'invocation'
-  | 'effect';
+  'reference-member' | 'declaration' | 'invocation' | 'effect';
 
-/**
- * Interaction source link, including operation kind, span, entity ids, and topology ids.
- */
 export type InteractionSourceLink = {
   readonly kind: InteractionSourceLinkKind;
   readonly span: SourceSpan;
@@ -55,7 +39,29 @@ export type InteractionSourceLink = {
   readonly topologyIds: readonly string[];
 };
 
-/** Resolves the most specific compiler-backed source relationship at a position. */
+/** A call can generate multiple instances. Select all invocations at the narrowest matching range. */
+function invocationAt(
+  snapshot: InteractionSnapshot,
+  file: string,
+  line: number,
+  col: number,
+  range: 'span' | 'linkSpan',
+): InteractionSourceLink | null {
+  const candidates = snapshot.invocations?.filter((candidate) =>
+    positionInSpan(file, line, col, candidate[range]),
+  );
+  if (!candidates?.length) return null;
+  const span = narrowestContaining(
+    candidates,
+    (candidate) => candidate[range],
+  )![range];
+  const ids = candidates
+    .filter((candidate) => sameSpan(candidate[range], span))
+    .flatMap((candidate) => candidate.entityIds);
+  return sourceLink(snapshot, 'invocation', span, ids);
+}
+
+/** Member selections take precedence over the surrounding invocation or declaration. */
 export function interactionSourceLinkAt(
   snapshot: InteractionSnapshot,
   file: string,
@@ -80,25 +86,8 @@ export function interactionSourceLinkAt(
       : null;
   }
 
-  const invocationCandidates = (snapshot.invocations ?? []).filter(
-    (candidate) => positionInSpan(file, line, col, candidate.linkSpan),
-  );
-  const invocation = narrowestContaining(
-    invocationCandidates,
-    (candidate) => candidate.linkSpan,
-  );
-  if (invocation) {
-    return sourceLink(
-      snapshot,
-      'invocation',
-      invocation.linkSpan,
-      invocationCandidates
-        .filter((candidate) =>
-          sameSpan(candidate.linkSpan, invocation.linkSpan),
-        )
-        .flatMap((candidate) => candidate.entityIds),
-    );
-  }
+  const invocation = invocationAt(snapshot, file, line, col, 'linkSpan');
+  if (invocation) return invocation;
 
   const entityCandidates = snapshot.entities.filter(
     (candidate) =>
@@ -108,48 +97,27 @@ export function interactionSourceLinkAt(
     entityCandidates,
     (candidate) => candidate.linkSpan!,
   );
-  const preferred = entity?.linkSpan
-    ? preferredDeclarationEntities(
-        entityCandidates.filter(
-          (candidate) =>
-            candidate.linkSpan &&
-            sameSpan(candidate.linkSpan, entity.linkSpan!),
-        ),
-      )
-    : [];
-  return entity?.linkSpan
-    ? declarationSourceLink(
-        snapshot,
-        entity.linkSpan,
-        preferred.map((candidate) => candidate.id),
-      )
-    : null;
+  const span = entity?.linkSpan;
+  if (!span) return null;
+  const preferred = preferredDeclarationEntities(
+    entityCandidates.filter((candidate) => sameSpan(candidate.linkSpan!, span)),
+  );
+  return declarationSourceLink(
+    snapshot,
+    span,
+    preferred.map((candidate) => candidate.id),
+  );
 }
 
-/** Resolves the innermost object effect/declaration independently of references. */
+/** Object actions need the enclosing effect even when the cursor touches a reference. */
 export function interactionObjectContextAt(
   snapshot: InteractionSnapshot,
   file: string,
   line: number,
   col: number,
 ): InteractionSourceLink | null {
-  const invocationCandidates = (snapshot.invocations ?? []).filter(
-    (candidate) => positionInSpan(file, line, col, candidate.span),
-  );
-  const invocation = narrowestContaining(
-    invocationCandidates,
-    (candidate) => candidate.span,
-  );
-  if (invocation) {
-    return sourceLink(
-      snapshot,
-      'invocation',
-      invocation.span,
-      invocationCandidates
-        .filter((candidate) => sameSpan(candidate.span, invocation.span))
-        .flatMap((candidate) => candidate.entityIds),
-    );
-  }
+  const invocation = invocationAt(snapshot, file, line, col, 'span');
+  if (invocation) return invocation;
   const effectCandidates = snapshot.effects.filter((candidate) =>
     positionInSpan(file, line, col, candidate.span),
   );
@@ -179,81 +147,76 @@ export function interactionObjectContextAt(
     : null;
 }
 
-/** Lists decoration-worthy rendered declaration and reference ranges for a file. */
+/** File decorations share one index. Later link kinds win ties at a shared span. */
 export function interactionLinkedSpans(
   snapshot: InteractionSnapshot,
   file: string,
 ): InteractionSourceLink[] {
-  return deduplicateInteractionLinks([
-    ...declarationLinksForFile(snapshot, file),
-    ...invocationLinksForFile(snapshot, file),
-    ...referenceLinksForFile(snapshot, file),
-  ]);
-}
-
-/**
- * Handles declaration links for file in the metadata flow.
- */
-function declarationLinksForFile(
-  snapshot: InteractionSnapshot,
-  file: string,
-): InteractionSourceLink[] {
   const links: InteractionSourceLink[] = [];
+  const lookup = fileTargetLookup(snapshot);
+  function append(
+    kind: InteractionSourceLinkKind,
+    span: SourceSpan,
+    ids: readonly string[],
+  ) {
+    const topologyIds = lookup(kind, ids);
+    if (topologyIds.length)
+      links.push({ kind, span, entityIds: [...new Set(ids)], topologyIds });
+  }
+
   for (const entity of snapshot.entities) {
-    if (!entity.linkSpan || !sameFile(file, entity.linkSpan.file)) continue;
-    const link = declarationSourceLink(snapshot, entity.linkSpan, [entity.id]);
-    if (link.topologyIds.length > 0) links.push(link);
+    if (entity.linkSpan && sameFile(file, entity.linkSpan.file)) {
+      append('declaration', entity.linkSpan, [entity.id]);
+    }
   }
-  return links;
-}
-
-/**
- * Handles invocation links for file in the metadata flow.
- */
-function invocationLinksForFile(
-  snapshot: InteractionSnapshot,
-  file: string,
-): InteractionSourceLink[] {
-  const links: InteractionSourceLink[] = [];
   for (const invocation of snapshot.invocations ?? []) {
-    if (!sameFile(file, invocation.linkSpan.file)) continue;
-    const link = sourceLink(
-      snapshot,
-      'invocation',
-      invocation.linkSpan,
-      invocation.entityIds,
-    );
-    if (link.topologyIds.length > 0) links.push(link);
+    if (sameFile(file, invocation.linkSpan.file)) {
+      append('invocation', invocation.linkSpan, invocation.entityIds);
+    }
   }
-  return links;
-}
-
-/**
- * Resolves the reference against its owning declaration.
- */
-function referenceLinksForFile(
-  snapshot: InteractionSnapshot,
-  file: string,
-): InteractionSourceLink[] {
-  const links: InteractionSourceLink[] = [];
   for (const reference of snapshot.references) {
     if (!sameFile(file, reference.groupSpan.file)) continue;
     for (const segment of reference.segments) {
-      const link = sourceLink(
-        snapshot,
-        'reference-member',
-        segment.span,
-        segment.targetIds,
-      );
-      if (link.topologyIds.length > 0) links.push(link);
+      append('reference-member', segment.span, segment.targetIds);
     }
   }
-  return links;
+  return deduplicateInteractionLinks(links);
 }
 
-/**
- * Handles declaration source link in the metadata flow.
- */
+/** Consumed collections fall back to their owner. Solid declarations follow effects instead. */
+function fileTargetLookup(snapshot: InteractionSnapshot) {
+  const first = new Map<string, InteractionSnapshot['entities'][number]>();
+  const nonSketch = new Set<string>();
+  for (const entity of snapshot.entities) {
+    if (entity.kind !== 'sketch') nonSketch.add(entity.id);
+    if (!first.has(entity.id)) first.set(entity.id, entity);
+  }
+
+  let targets: ReturnType<typeof indexRenderedTargets> | undefined;
+  return (kind: InteractionSourceLinkKind, ids: readonly string[]) => {
+    targets ??= indexRenderedTargets(snapshot);
+    const downstream = kind === 'declaration' && nonSketch.has(ids[0]);
+    const resolved = downstream ? downstreamEntityIds(snapshot, ids) : ids;
+    const topology = new Set<string>();
+    for (const id of resolved) {
+      const matches =
+        targets.get(id) ?? ownerTargets(first.get(id), targets, downstream);
+      if (matches) for (const target of matches) topology.add(target);
+    }
+    return [...topology];
+  };
+}
+
+function ownerTargets(
+  entity: InteractionSnapshot['entities'][number] | undefined,
+  targets: Map<string, Set<string>>,
+  downstream: boolean,
+) {
+  if (!downstream && entity?.collectionValueCount && entity.ownerId)
+    return targets.get(entity.ownerId);
+}
+
+/** Sketch declarations stay tied to their profile while solids follow downstream replacements. */
 function declarationSourceLink(
   snapshot: InteractionSnapshot,
   span: SourceSpan,
@@ -265,7 +228,7 @@ function declarationSourceLink(
   if (entities.every((entity) => entity.kind === 'sketch')) {
     return sourceLink(snapshot, 'declaration', span, entityIds);
   }
-  const renderedIds = renderedDownstreamEntityIds(snapshot, entityIds);
+  const renderedIds = downstreamEntityIds(snapshot, entityIds);
   return {
     kind: 'declaration',
     span,
@@ -278,9 +241,7 @@ function declarationSourceLink(
   };
 }
 
-/**
- * Handles effects source link in the metadata flow.
- */
+/** Repeated executions at one span contribute all their rendered outputs. */
 function effectsSourceLink(
   snapshot: InteractionSnapshot,
   effects: readonly InteractionEffect[],
@@ -296,9 +257,7 @@ function effectsSourceLink(
   );
 }
 
-/**
- * Returns the source data required by the current operation.
- */
+/** Repeated references must collapse without changing selection order. */
 function sourceLink(
   snapshot: InteractionSnapshot,
   kind: InteractionSourceLinkKind,
@@ -320,9 +279,6 @@ function sourceLink(
   };
 }
 
-/**
- * Handles object context kind in the metadata flow.
- */
 function objectContextKind(kind: string): boolean {
   return (
     kind === 'object' || kind === 'generated-instance' || kind === 'imported'

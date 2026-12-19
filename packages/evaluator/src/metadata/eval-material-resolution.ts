@@ -1,35 +1,21 @@
-/**
- * @author Aidan Boissonneault
- * @file eval-material-resolution.ts
- * @purpose Evaluates material resolution for the metadata in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type { MaterialAppearance } from '@bushscad/ir';
 import { colorMaterial, findAssignedMaterial } from '@bushscad/ir';
 import type { EvalCtx } from '../core/eval-types.js';
 
-/** Resolves the effective material for an emitted geometry object. */
+/** Object overrides take priority over part defaults. A color override must preserve texture and finish. */
 export function materialForObject(
   astName: string,
   ctx: EvalCtx,
 ): MaterialAppearance | null {
-  const objectMaterial = ctx.objectMaterialOverrides.get(astName);
-  const objectColor = ctx.objectColorOverrides.get(astName);
-  const candidates = [
-    astName,
-    ...[...ctx.materialScopes].reverse(),
-    ...(ctx.activePartName ? [ctx.activePartName] : []),
-  ];
-  const material =
-    objectMaterial ??
-    ctx.activeMaterial ??
-    findAssignedMaterial(ctx.materialContext, candidates) ??
-    null;
-  const color = objectColor ?? ctx.activeColor;
+  let material =
+    ctx.objectMaterialOverrides.get(astName) ?? ctx.activeMaterial ?? null;
+  if (!material && ctx.materialContext.assignments.length) {
+    const candidates = [astName, ...[...ctx.materialScopes].reverse()];
+    if (ctx.activePartName) candidates.push(ctx.activePartName);
+    material = findAssignedMaterial(ctx.materialContext, candidates);
+  }
+  const color = ctx.objectColorOverrides.get(astName) ?? ctx.activeColor;
   if (!color) return material;
-  const normalizedColor = colorMaterial(color).color;
-  return material
-    ? { ...material, color: normalizedColor }
-    : colorMaterial(normalizedColor);
+  const tint = colorMaterial(color);
+  return material ? { ...material, color: tint.color } : tint;
 }

@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-hardware-object-ops.ts
- * @purpose Parses hardware object ops for the objects in parser package.
- * @last-edited October 6, 2026
- */
-
 import type {
   Expr,
   HardwareSpecKind,
@@ -17,22 +10,14 @@ import type { Parser } from '../core/parser.js';
 import {
   parseThroughDepthFrom,
   tryParseNamedDepth,
-} from '../geometry/parse-cut.js';
+} from '../geometry/parse-depth.js';
 
-/**
- * Parses a hardware size identifier.
- * Metric names like `M2.5` lex as `IDENT DOT NUMBER`, but hardware operations
- * need a single string key for lookup.
- */
+/** Join a separate fractional size token without consuming the dot before a specifier. */
 function parseSizeIdent(p: Parser): string {
-  const sizeTok = p.expect('IDENT');
-  let size = sizeTok.value;
-  if (p.peek().kind === 'DOT' && p.peek(1).kind === 'NUMBER') {
-    p.advance(); // DOT
-    const fracTok = p.advance(); // NUMBER
-    size = `${size}.${fracTok.value}`;
-  }
-  return size;
+  const size = p.expect('IDENT').value;
+  if (!p.check('DOT') || p.peek(1).kind !== 'NUMBER') return size;
+  p.advance();
+  return size + '.' + p.advance().value;
 }
 
 const VALID_SPEC_KINDS = new Set<string>([
@@ -44,14 +29,9 @@ const VALID_SPEC_KINDS = new Set<string>([
   'pilot',
 ]);
 
-/**
- * Parses a metric hardware hole operation.
- * `hole(...)` is a soft-keyword object operation that resolves hardware specs
- * before sharing cut depth and placement syntax.
- */
+/** Hardware selects the profile, while depth and placement follow the cut grammar. */
 export function parseHoleOp(p: Parser): HoleOp {
-  const start = p.peek().span;
-  p.advance(); // hole IDENT
+  const start = p.advance().span;
   p.expect('LPAREN');
 
   const size = parseSizeIdent(p);
@@ -72,20 +52,15 @@ export function parseHoleOp(p: Parser): HoleOp {
 
   p.expect('COMMA');
 
-  const { through, depth, from } = parseThroughDepthFrom(p, true);
+  const { through, depth, from } = parseThroughDepthFrom(p);
 
   p.expect('RPAREN');
   return { kind: 'hole', spec, through, depth, from, span: p.spanFrom(start) };
 }
 
-/**
- * Parses a heat-set insert object operation.
- * Heat-set inserts share hardware size parsing with holes but use a compact
- * optional depth/from grammar.
- */
+/** Unlike holes, inserts may rely on the hardware specification for depth. */
 export function parseHeatsetInsertOp(p: Parser): HeatsetInsertOp {
-  const start = p.peek().span;
-  p.advance(); // heatset_insert IDENT
+  const start = p.advance().span;
   p.expect('LPAREN');
 
   const size = parseSizeIdent(p);

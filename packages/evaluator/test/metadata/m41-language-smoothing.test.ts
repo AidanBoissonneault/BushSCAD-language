@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file m41-language-smoothing.test.ts
- * @purpose Tests m41 language smoothing behavior in the metadata in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import type { IRCut, IRExtrude, IRSketch } from '@bushscad/ir';
 import { evalOps } from '../core/test-support.js';

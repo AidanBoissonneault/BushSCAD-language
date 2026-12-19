@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file fn.test.ts
- * @purpose Tests fn behavior in the core in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { ReturnStatement } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { parse } from '../../src/core/parser.js';

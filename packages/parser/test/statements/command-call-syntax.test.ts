@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file command-call-syntax.test.ts
- * @purpose Tests command call syntax behavior in the statements in parser package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import type {
   AssertStatement,
@@ -21,17 +14,11 @@ import { parse } from '../../src/core/parser.js';
 import { parseOk } from '../fixtures/parse.js';
 import { faceChain } from '../fixtures/face-ref-format.js';
 
-/**
- * Handles statements in the statements flow.
- */
 function statements(source: string): ComponentStatement[] {
   const ast = parseOk(source);
   return (ast.statements[0] as PartDecl).body.statements;
 }
 
-/**
- * Handles statement of in the statements flow.
- */
 function statementOf<T extends ComponentStatement>(
   body: ComponentStatement[],
   kind: T['kind'],
@@ -186,5 +173,34 @@ part p {
         expect.stringContaining('thread syntax is thread'),
       ]),
     );
+  });
+});
+
+it('validates duplicate aliases before retaining the first thread value', () => {
+  const { ast, errors } = parse(
+    'thread(base, external, 5, 1, d: 7, hand: clockwise, handedness: wrong);',
+    'test.bscd',
+  );
+  expect(errors.map((e) => e.message)).toEqual([
+    "thread() got duplicate argument 'diameter'",
+    "Unknown thread direction 'wrong'; expected 'regular', 'clockwise', or 'counter_clockwise'",
+    "thread() got duplicate argument 'direction'",
+  ]);
+  expect(ast.statements[0]).toMatchObject({
+    diameter: { value: 5 },
+    direction: 'clockwise',
+  });
+});
+it('keeps the warning shorthand when its message is new but severity was explicit', () => {
+  const { ast, errors } = parse(
+    "assert(true, severity: error, warning: 'notice');",
+    'test.bscd',
+  );
+  expect(errors.map((e) => e.message)).toEqual([
+    "assert() got duplicate argument 'severity'",
+  ]);
+  expect(ast.statements[0]).toMatchObject({
+    severity: 'warning',
+    message: 'notice',
   });
 });

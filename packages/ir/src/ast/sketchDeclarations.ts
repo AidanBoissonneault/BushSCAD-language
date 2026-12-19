@@ -1,19 +1,11 @@
-/**
- * @author Aidan Boissonneault
- * @file sketchDeclarations.ts
- * @purpose Provides sketch declarations behavior for the ast in IR package.
- * @last-edited October 6, 2026
- */
-
 import type {
   Program,
   SketchDecl,
   TopLevelStatement,
 } from './declarations.js';
-import type { ComponentBody, ComponentStatement } from './statements/body.js';
+import type { ComponentBody, ComponentStatement } from './control-flow.js';
 import type { ASTSourceSpan } from './sourceSpan.js';
 
-/** A sketch declaration together with its ownership and immediate lexical scope. */
 export type SketchDeclarationLocation = {
   sketch: SketchDecl;
   componentPath: string[];
@@ -21,7 +13,6 @@ export type SketchDeclarationLocation = {
 };
 
 /**
- * Collects every sketch declaration in source order.
  * Editor features need one authoritative traversal for top-level, exported,
  * component, function, loop, return, and conditional sketch declarations.
  */
@@ -35,7 +26,7 @@ export function collectSketchDeclarations(
   return sketches;
 }
 
-/** Traverses a top-level declaration without losing its component ownership. */
+/** Exports preserve ownership, while named declarations introduce a component path. */
 function collectTopLevelStatement(
   statement: TopLevelStatement,
   sketches: SketchDeclarationLocation[],
@@ -59,7 +50,7 @@ function collectTopLevelStatement(
   }
 }
 
-/** Traverses statements held by a component-like declaration. */
+/** Each sketch needs its immediate block span for scope-sensitive editor lookups. */
 function collectComponentBody(
   body: ComponentBody,
   sketches: SketchDeclarationLocation[],
@@ -70,7 +61,7 @@ function collectComponentBody(
   }
 }
 
-/** Traverses the nested statement forms that can contain sketches. */
+/** Loops and branches change lexical scope without adding a named component. */
 function collectComponentStatement(
   statement: ComponentStatement,
   sketches: SketchDeclarationLocation[],

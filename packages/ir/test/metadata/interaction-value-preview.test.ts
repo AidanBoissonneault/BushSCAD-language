@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file interaction-value-preview.test.ts
- * @purpose Tests interaction value preview behavior in the metadata in IR package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import {
   interactionSnapshotIssues,
@@ -43,6 +36,21 @@ describe('interaction value previews', () => {
         'body.top.perimeter[3]',
       ],
       omitted: 0,
+    });
+  });
+
+  it('limits generated rows even when the compiler recorded a large selection', () => {
+    const base = snapshot();
+    const entities = base.entities.map((entry) => ({
+      ...entry,
+      collectionValueCount: 50000,
+    }));
+    expect(
+      interactionValuePreview({ ...base, entities }, ['perimeter'], [], 1),
+    ).toEqual({
+      total: 50000,
+      values: ['body.top.perimeter[0]'],
+      omitted: 49999,
     });
   });
 
@@ -173,9 +181,6 @@ describe('interaction value previews', () => {
   });
 });
 
-/**
- * Handles snapshot in the metadata flow.
- */
 function snapshot(): MutableSnapshot {
   return {
     version: 1,
@@ -220,14 +225,6 @@ function snapshot(): MutableSnapshot {
   };
 }
 
-/**
- * Derives `MutableSnapshot` from `InteractionSnapshot & { references: Array<{ id: string; span:
- * ReturnType<typeof span>; groupSpan: ReturnType<typeof span>; segments: Array<{ span:
- * ReturnType<typeof span>; targetIds: string[]; }>; targetIds: string[]; }>; topology: Array<{
- * meshIndex: number; partEntityId: string; objectEntityId: string; faces: []; edges: Array<{ id:
- * string; ownerEntityId: string; semanticTargetIds: string[]; points: number[]; }>; corners: []; }>;
- * }` to preserve its type relationship in the metadata layer.
- */
 type MutableSnapshot = InteractionSnapshot & {
   references: Array<{
     id: string;
@@ -254,9 +251,6 @@ type MutableSnapshot = InteractionSnapshot & {
   }>;
 };
 
-/**
- * Handles entity in the metadata flow.
- */
 function entity(
   id: string,
   kind: 'part' | 'object' | 'face' | 'edge',
@@ -272,9 +266,6 @@ function entity(
   } as const;
 }
 
-/**
- * Handles generated entity in the metadata flow.
- */
 function generatedEntity(id: string, name: string, instancePath: string) {
   return {
     ...entity(id, 'object', name),
@@ -283,9 +274,6 @@ function generatedEntity(id: string, name: string, instancePath: string) {
   };
 }
 
-/**
- * Handles selector entity in the metadata flow.
- */
 function selectorEntity(id: string, ownerName: string, ownerId: string) {
   return {
     ...entity(id, 'face', `${ownerName}.top.corner.front_right`),
@@ -295,9 +283,6 @@ function selectorEntity(id: string, ownerName: string, ownerId: string) {
   };
 }
 
-/**
- * Handles span in the metadata flow.
- */
 function span() {
   return { file: 'part.bscd', line: 1, col: 1, endLine: 1, endCol: 2 };
 }

@@ -1,109 +1,27 @@
-/** Coordinates predeclaration and resolution of nested body statements. */
-import { resolveSharedStmt } from '../shared-statements.js';
-import { resolveFor } from '../for/resolve-for.js';
-import { resolveIf } from '../if/resolve-if.js';
-import type {
-  ComponentBody,
-  ComponentStatement,
-  ForStatement,
-  IfStatement,
-  PlaceStatement,
-} from '@bushscad/ir';
-import type { Scope } from '../../core/scope.js';
+import type { ComponentBody, ComponentStatement } from '@bushscad/ir';
+import { addError } from '../../core/errors.js';
+import { Scope } from '../../core/scope.js';
 import type { State } from '../../core/types.js';
+import { resolveSurface } from '../../geometry/surface.js';
+import { resolveExpr } from '../../references/expressions.js';
+import { resolveFromRef } from '../../references/refs.js';
+import { recordSelectorAlias } from '../../references/selector-aliases.js';
+import { isSelectorNameValue } from '../../references/selector-vars.js';
+import { resolveSketch } from '../../sketch/sketch.js';
+import { resolveCall } from '../call/resolve-call.js';
+import { resolveFor } from '../for/resolve-for.js';
+import { resolveFn } from '../functions.js';
+import { resolveIf } from '../if/resolve-if.js';
 import { resolveMetadataAssignment } from '../metadata.js';
-import { resolvePlace as resolvePlaceStatement } from '../resolve-place-statement.js';
-import { resolveBodyVar } from './var/resolve-body-var.js';
-import { resolveBodyEnv } from './env/resolve-body-env.js';
-import { resolveBodySketch } from './sketch/resolve-body-sketch.js';
-import { resolveBodySurface } from './surface/resolve-body-surface.js';
-import { resolveBodyPath } from './path/resolve-body-path.js';
-import { resolveBodyObj } from './obj/resolve-body-obj.js';
-import { resolveAnonymousObj } from '../objects.js';
-import { resolveBodyObjCall } from './obj-call/resolve-body-obj-call.js';
-import { resolveBodyRefPart } from './ref-part/resolve-body-ref-part.js';
-import { resolveBodyRefObj } from './ref-obj/resolve-body-ref-obj.js';
-import { resolveBodyFn } from './fn/resolve-body-fn.js';
-import { resolveBodyCallStmt } from './call/resolve-body-call.js';
-import { resolveInvalidReturn } from './return/resolve-body-return.js';
-import { resolveBodyPlane } from './plane/resolve-body-plane.js';
-import { resolveBodyAnchor } from './anchor/resolve-body-anchor.js';
 import { defineObjectName } from '../object-name-collisions.js';
+import { resolveAnonymousObj, resolveObj } from '../objects.js';
+import { resolvePlane } from '../plane/resolve-plane.js';
+import { resolvePathDecl } from '../resolve-path-declaration.js';
+import { resolvePlace } from '../resolve-place-statement.js';
+import { resolveSharedStmt } from '../shared-statements.js';
 
-type BodyPredeclare = (
-  stmt: ComponentStatement,
-  scope: Scope,
-  state: State,
-) => void;
-type BodyStmtResolver = (
-  stmt: ComponentStatement,
-  scope: Scope,
-  state: State,
-  allowPartMetadata: boolean,
-) => void;
-
-const BODY_PREDECLARES: Partial<
-  Record<ComponentStatement['kind'], BodyPredeclare>
-> = {
-  var: defineNamedBodySymbol('var'),
-  env: defineNamedBodySymbol('env'),
-  sketch: defineNamedBodySymbol('sketch'),
-  surface: defineNamedBodySymbol('surface'),
-  path: defineNamedBodySymbol('path'),
-  obj: predeclareObj,
-  objCall: predeclareObjCall,
-  refPart: defineNamedBodySymbol('component'),
-  refObj: predeclareRefObj,
-  fn: defineNamedBodySymbol('fn'),
-  plane: defineNamedBodySymbol('plane'),
-  anchor: defineNamedBodySymbol('anchor'),
-  fit: (stmt, scope) =>
-    scope.define(
-      (stmt as Extract<ComponentStatement, { kind: 'fit' }>).fitName,
-      'fit',
-    ),
-  place: predeclarePlaceAlias,
-};
-
-const BODY_STMT_RESOLVERS: Partial<
-  Record<ComponentStatement['kind'], BodyStmtResolver>
-> = {
-  var: resolveBodyVar,
-  env: resolveBodyEnv,
-  sketch: resolveBodySketch,
-  surface: resolveBodySurface,
-  path: resolveBodyPath,
-  obj: resolveBodyObj,
-  anonymousObj: (stmt, scope, state) =>
-    resolveAnonymousObj(
-      stmt as Extract<ComponentStatement, { kind: 'anonymousObj' }>,
-      scope,
-      state,
-    ),
-  objCall: resolveBodyObjCall,
-  refPart: (stmt, scope, state) =>
-    resolveBodyRefPart(stmt, scope, state, resolveBody),
-  refObj: resolveBodyRefObj,
-  fn: resolveBodyFn,
-  callStmt: resolveBodyCallStmt,
-  return: resolveInvalidReturn,
-  for: (stmt, scope, state) =>
-    resolveFor(stmt as ForStatement, scope, state, resolveBody),
-  if: (stmt, scope, state) =>
-    resolveIf(stmt as IfStatement, scope, state, resolveBody),
-  metadata: (stmt, scope, state, allowPartMetadata) =>
-    resolveMetadataAssignment(
-      stmt as Extract<ComponentStatement, { kind: 'metadata' }>,
-      scope,
-      state,
-      allowPartMetadata,
-    ),
-  place: (stmt, scope, state) =>
-    resolvePlaceStatement(stmt as PlaceStatement, scope, state),
-  plane: resolveBodyPlane,
-  anchor: resolveBodyAnchor,
-};
-
+/** Forward references need all names up front. The second pass restores source
+ * order when a sketch hands its name to the solid made from it. */
 export function resolveBody(
   body: ComponentBody,
   scope: Scope,
@@ -111,96 +29,151 @@ export function resolveBody(
   inComponent: boolean,
   allowPartMetadata = false,
 ): void {
-  const prev = state.inComponent;
+  const previous = state.inComponent;
   state.inComponent = inComponent;
-  predeclareBodySymbols(body, scope, state);
-  for (const stmt of body.statements)
+  for (const stmt of body.statements) {
+    // Fits and placement aliases need a forward binding only once.
+    if (stmt.kind === 'fit') scope.define(stmt.fitName, 'fit');
+    else if (stmt.kind === 'place') {
+      if (stmt.as) defineObjectName(stmt.as, stmt.span, scope, state);
+    } else bindSymbol(stmt, scope, state);
+  }
+  for (const stmt of body.statements) {
+    if (resolveSharedStmt(stmt, scope, state)) continue;
     resolveBodyStmt(stmt, scope, state, allowPartMetadata);
-  state.inComponent = prev;
+    bindSymbol(stmt, scope);
+  }
+  state.inComponent = previous;
 }
 
-/**
- * Predeclares body-local symbols before resolving references.
- *
- * Component bodies support references to later objects and anchor aliases in
- * the same scope, just like the top-level collector does for file-level names.
- */
-function predeclareBodySymbols(
-  body: ComponentBody,
+/** Only the first pass checks object collisions. Rebinding after resolution
+ * must never count a declaration as a duplicate of itself. */
+function bindSymbol(
+  stmt: ComponentStatement,
   scope: Scope,
-  state: State,
+  initial?: State,
 ): void {
-  for (const stmt of body.statements) {
-    BODY_PREDECLARES[stmt.kind]?.(stmt, scope, state);
+  switch (stmt.kind) {
+    case 'var':
+    case 'env':
+    case 'sketch':
+    case 'surface':
+    case 'path':
+    case 'fn':
+    case 'plane':
+    case 'anchor':
+      return scope.define(stmt.name, stmt.kind);
+    default:
+      bindSpecialSymbol(stmt, scope, initial);
   }
 }
 
-/**
- * Handles define named body symbol in the declarations flow.
- */
-function defineNamedBodySymbol(kind: Parameters<Scope['define']>[1]) {
-  return (stmt: ComponentStatement, scope: Scope): void => {
-    scope.define((stmt as ComponentStatement & { name: string }).name, kind);
-  };
-}
-
-/**
- * Handles predeclare obj in the declarations flow.
- */
-function predeclareObj(
+/** Aliases and object producers use a different symbol kind from their AST tag. */
+function bindSpecialSymbol(
   stmt: ComponentStatement,
   scope: Scope,
-  state: State,
+  initial?: State,
 ): void {
-  const obj = stmt as Extract<ComponentStatement, { kind: 'obj' }>;
-  defineObjectName(obj.name, obj.nameSpan ?? obj.span, scope, state);
-  for (const anchor of obj.anchors) scope.define(anchor.name, 'anchor');
+  switch (stmt.kind) {
+    case 'refPart':
+      return scope.define(stmt.name, 'component');
+    case 'obj':
+    case 'objCall':
+    case 'refObj':
+      break;
+    default:
+      return;
+  }
+  if (initial)
+    defineObjectName(stmt.name, stmt.nameSpan ?? stmt.span, scope, initial);
+  else scope.define(stmt.name, 'obj');
+  if (stmt.kind === 'obj')
+    for (const anchor of stmt.anchors) scope.define(anchor.name, 'anchor');
 }
 
-/** Registers a function-call object before the body resolves references. */
-function predeclareObjCall(
-  stmt: ComponentStatement,
-  scope: Scope,
-  state: State,
-): void {
-  const objCall = stmt as Extract<ComponentStatement, { kind: 'objCall' }>;
-  defineObjectName(
-    objCall.name,
-    objCall.nameSpan ?? objCall.span,
-    scope,
-    state,
-  );
-}
-
-/** Registers a reusable object declaration in the body's object namespace. */
-function predeclareRefObj(
-  stmt: ComponentStatement,
-  scope: Scope,
-  state: State,
-): void {
-  const refObj = stmt as Extract<ComponentStatement, { kind: 'refObj' }>;
-  defineObjectName(refObj.name, refObj.nameSpan ?? refObj.span, scope, state);
-}
-
-/** Makes placed instance aliases available to later and forward references. */
-function predeclarePlaceAlias(
-  stmt: ComponentStatement,
-  scope: Scope,
-  state: State,
-): void {
-  const place = stmt as Extract<ComponentStatement, { kind: 'place' }>;
-  if (place.as) defineObjectName(place.as, place.span, scope, state);
-}
-
-/**
- * Resolves body stmt against the current scope and reports unresolved references.
- */
+/** Loops and branches inherit component context, while nested parts need a fresh scope. */
 function resolveBodyStmt(
   stmt: ComponentStatement,
   scope: Scope,
   state: State,
   allowPartMetadata: boolean,
 ): void {
-  if (resolveSharedStmt(stmt, scope, state)) return;
-  BODY_STMT_RESOLVERS[stmt.kind]?.(stmt, scope, state, allowPartMetadata);
+  switch (stmt.kind) {
+    case 'refPart':
+      return resolveBody(stmt.body, new Scope(scope), state, true, true);
+    case 'return':
+      return addError(
+        state,
+        "'return' is only valid inside a function body",
+        stmt.span,
+      );
+    case 'for':
+      return resolveFor(stmt, scope, state, resolveBody);
+    case 'if':
+      return resolveIf(stmt, scope, state, resolveBody);
+    case 'metadata':
+      return resolveMetadataAssignment(stmt, scope, state, allowPartMetadata);
+    case 'place':
+      return resolvePlace(stmt, scope, state);
+    default:
+      return resolveLocalDeclaration(stmt, scope, state);
+  }
+}
+
+/** Selector names are symbolic references and must bypass ordinary expression lookup. */
+function resolveLocalDeclaration(
+  stmt: ComponentStatement,
+  scope: Scope,
+  state: State,
+): void {
+  switch (stmt.kind) {
+    case 'var':
+      if (!isSelectorNameValue(stmt.value))
+        resolveExpr(stmt.value, scope, state);
+      return;
+    case 'sketch':
+      return resolveSketch(stmt, scope, state);
+    case 'surface':
+      return resolveSurface(stmt, scope, state);
+    case 'path':
+      return resolvePathDecl(stmt, scope, state);
+    case 'fn':
+      return resolveFn(stmt, scope, state);
+    case 'plane':
+      return resolvePlane(stmt, scope, state);
+    case 'anchor':
+      resolveFromRef(stmt.point, scope, state, stmt.span, resolveExpr);
+      return recordSelectorAlias(stmt.name, stmt.point, scope, state);
+    default:
+      return resolveBodyOperation(stmt, scope, state);
+  }
+}
+/** Reusable objects have no local anchors. Adapt them here so all object
+ * forms share the same operation validation and diagnostic spans. */
+function resolveBodyOperation(
+  stmt: ComponentStatement,
+  scope: Scope,
+  state: State,
+): void {
+  switch (stmt.kind) {
+    case 'obj':
+      return resolveObj(stmt, scope, state);
+    case 'anonymousObj':
+      return resolveAnonymousObj(stmt, scope, state);
+    case 'objCall':
+    case 'callStmt':
+      return resolveCall(stmt.call, stmt.span, scope, state);
+    case 'refObj':
+      return resolveObj(
+        {
+          kind: 'obj',
+          name: stmt.name,
+          operation: stmt.operation,
+          anchors: [],
+          span: stmt.span,
+        },
+        scope,
+        state,
+      );
+  }
 }

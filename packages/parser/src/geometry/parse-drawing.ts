@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-drawing.ts
- * @purpose Parses drawing for the geometry in parser package.
- * @last-edited October 6, 2026
- */
-
 import type {
   DrawingDecl,
   DrawingViewDecl,
@@ -24,19 +17,15 @@ const VIEW_FACES = new Set<string>([
 ]);
 const EXTENT_AXES = new Set<string>(['width', 'height', 'depth']);
 
-/**
- * Parses view from the supplied source into the geometry representation.
- */
+/** Both scale spellings must produce the same numeric view metadata. */
 function parseView(p: Parser): DrawingViewDecl {
-  const start = p.peek().span;
-  p.advance(); // VIEW
+  const start = p.advance().span;
   const { objName: viewObj, face: viewFace } = parseDotRef(p);
-  const faceTok = { value: viewFace, span: p.peek().span };
 
   if (!VIEW_FACES.has(viewFace)) {
     p.addError(
       `Invalid view face '${viewFace}'. Expected: top, bottom, front, back, left, right`,
-      faceTok.span,
+      p.peek().span,
     );
   }
 
@@ -46,7 +35,7 @@ function parseView(p: Parser): DrawingViewDecl {
     p.peek().value === 'scale' &&
     p.peek(1).kind === 'COLON'
   ) {
-    p.advance(); // scale
+    p.advance();
     p.expect('COLON');
     const numTok = p.expect('NUMBER');
     scale = parseFloat(numTok.value);
@@ -63,32 +52,27 @@ function parseView(p: Parser): DrawingViewDecl {
   };
 }
 
-/**
- * Parses dot ref from the supplied source into the geometry representation.
- */
+/** Only the final segment denotes a face or extent, even for nested objects. */
 function parseDotRef(p: Parser): { objName: string; face: string } {
-  const parts: string[] = [p.expect('IDENT').value];
-  while (p.peek().kind === 'DOT') {
-    p.advance(); // DOT
-    parts.push(p.expect('IDENT').value);
+  let objName: string | undefined;
+  let face = p.expect('IDENT').value;
+  while (p.eat('DOT')) {
+    objName = objName === undefined ? face : objName + '.' + face;
+    face = p.expect('IDENT').value;
   }
-  const face = parts.pop()!;
-  return { objName: parts.join('.'), face };
+  return { objName: objName ?? '', face };
 }
 
-/**
- * Parses dimension from the supplied source into the geometry representation.
- */
+/** A face is legal before a second endpoint. Only standalone dimensions require an extent. */
 function parseDimension(p: Parser): DimensionDecl {
-  const start = p.peek().span;
-  p.advance(); // DIMENSION
+  const start = p.advance().span;
 
   const from = parseDotRef(p);
 
   let ref: DimensionRef;
   // 'to' is not a keyword — check IDENT value
   if (p.peek().kind === 'IDENT' && p.peek().value === 'to') {
-    p.advance(); // 'to'
+    p.advance();
     const to = parseDotRef(p);
     ref = {
       kind: 'point_to_face',
@@ -115,12 +99,9 @@ function parseDimension(p: Parser): DimensionDecl {
   return { kind: 'dimension', ref, span: p.spanFrom(start) };
 }
 
-/**
- * Parses drawing declaration from the supplied source into the geometry representation.
- */
+/** Keep dimensions and exports available for diagnostics even when the view is missing. */
 export function parseDrawingDecl(p: Parser): DrawingDecl {
-  const start = p.peek().span;
-  p.advance(); // DRAWING
+  const start = p.advance().span;
 
   const nameTok = p.expect('IDENT');
   p.expect('LBRACE');
@@ -144,7 +125,7 @@ export function parseDrawingDecl(p: Parser): DrawingDecl {
     } else if (t.kind === 'DIMENSION') {
       dimensions.push(parseDimension(p));
     } else if (t.kind === 'EXPORT') {
-      p.advance(); // EXPORT
+      p.advance();
       const fmtTok = p.expect('IDENT');
       if (fmtTok.value === 'dxf') {
         exportDxfPath = p.expect('STRING').value;

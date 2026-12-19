@@ -1,17 +1,7 @@
-/**
- * @author Aidan Boissonneault
- * @file sketchPreview.ts
- * @purpose Provides sketch preview behavior for the sketch in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { IRConstraintState, IRPrimitive } from '../shared/ir.js';
 import type { WrapMode } from '../ast/sketchPrimitives.js';
 import type { EvaluatedWrapOptions, WrapPoint } from '../geometry/wrapTypes.js';
 
-/**
- * Sketch preview bounds, including min x, max x, min y, max y, and width.
- */
 export type SketchPreviewBounds = {
   minX: number;
   maxX: number;
@@ -21,28 +11,18 @@ export type SketchPreviewBounds = {
   height: number;
 };
 
-/**
- * Accepted values for sketch preview detail kind are 'dimension', 'segment', 'status', and
- * 'text'.
- */
 export type SketchPreviewDetailKind =
   | 'dimension'
   | 'segment'
   | 'status'
   | 'text';
 
-/**
- * Sketch preview detail, including operation kind, display label, and display value.
- */
 export type SketchPreviewDetail = {
   kind: SketchPreviewDetailKind;
   label: string;
   value: string;
 };
 
-/**
- * Sketch preview wrap, including point geometry, probe mode, options, and source.
- */
 export type SketchPreviewWrap = {
   points: WrapPoint[];
   mode: WrapMode;
@@ -53,7 +33,7 @@ export type SketchPreviewWrap = {
   };
 };
 
-/** Exact one-based source coordinates used for safe source navigation. */
+/** Source navigation needs one-based positions to match compiler diagnostics. */
 export type SketchPreviewSourceRange = {
   startLine: number;
   startCol: number;
@@ -61,29 +41,23 @@ export type SketchPreviewSourceRange = {
   endCol: number;
 };
 
-/** Verbatim source text paired with the range that produced it. */
+/** Retain the authored text so edits can preserve expression spelling. */
 export type SketchPreviewSourceText = {
   text: string;
   range: SketchPreviewSourceRange;
 };
 
-/**
- * Sketch preview source point, including x and y.
- */
 export type SketchPreviewSourcePoint = {
   x: SketchPreviewSourceText;
   y: SketchPreviewSourceText;
 };
 
-/** Source endpoint coordinates and their authored text for sketch preview editing. */
+/** Endpoint edits need both coordinates and their source expressions. */
 export type SketchPreviewSourceEndpoint = {
   kind: 'coordinates';
   point: SketchPreviewSourcePoint;
 };
 
-/**
- * Sketch preview source segment, including name, operation kind, declaration, from, and to.
- */
 export type SketchPreviewSourceSegment = {
   name?: string;
   kind: 'line' | 'arc' | 'close';
@@ -93,9 +67,6 @@ export type SketchPreviewSourceSegment = {
   radius?: SketchPreviewSourceText;
 };
 
-/**
- * Sketch preview source annotation, including name, operation kind, target, property, and ref.
- */
 export type SketchPreviewSourceAnnotation = {
   name?: string;
   kind: string;
@@ -110,10 +81,6 @@ export type SketchPreviewSourceAnnotation = {
   offset?: SketchPreviewSourceText;
 };
 
-/**
- * Sketch preview source label accepts { kind: 'closed-body' | 'ignored-closed-body'; nam and {
- * kind: 'body-expression' | 'ignored-body-expressi.
- */
 export type SketchPreviewSourceLabel =
   | {
       kind: 'closed-body' | 'ignored-closed-body';
@@ -128,10 +95,6 @@ export type SketchPreviewSourceLabel =
       expression: SketchPreviewSourceText;
     };
 
-/**
- * Sketch preview source placement is tagged by kind: 'sketchAt' carries x, y and 'face' carries
- * probe mode, face, angle.
- */
 export type SketchPreviewSourcePlacement =
   | {
       kind: 'sketchAt';
@@ -159,16 +122,12 @@ export type SketchPreviewSourceMetadata = {
   labels: SketchPreviewSourceLabel[];
 };
 
-/** Whether the visual editor can round-trip the authored source structure. */
+/** Visual editing must be disabled when it cannot preserve the source structure. */
 export type SketchPreviewEditability =
   | { kind: 'lossless' }
   | { kind: 'conversion-required'; losses: string[] }
   | { kind: 'read-only'; reasons: string[] };
 
-/**
- * Sketch preview model, including name, source line, source column, source file path, and
- * component path.
- */
 export type SketchPreviewModel = {
   name: string;
   line: number;

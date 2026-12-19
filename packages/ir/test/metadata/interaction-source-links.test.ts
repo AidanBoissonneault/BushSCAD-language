@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file interaction-source-links.test.ts
- * @purpose Tests interaction source links behavior in the metadata in IR package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import {
   finalRenderedEntityIdsForEffect,
@@ -16,9 +9,6 @@ import {
 } from '../../src/index.js';
 
 const file = 'C:/models/part.bscd';
-/**
- * Handles span in the metadata flow.
- */
 const span = (
   line: number,
   col: number,
@@ -238,9 +228,6 @@ describe('interaction source links', () => {
   });
 });
 
-/**
- * Handles entity in the metadata flow.
- */
 function entity(
   id: string,
   kind: 'part' | 'sketch' | 'object' | 'face' | 'edge' | 'corner',
@@ -266,9 +253,6 @@ function entity(
   } as const;
 }
 
-/**
- * Handles target in the metadata flow.
- */
 function target(
   id: string,
   ownerEntityId: string,

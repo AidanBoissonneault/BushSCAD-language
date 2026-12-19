@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file drawing-blocks.test.ts
- * @purpose Tests drawing blocks behavior in the core in parser package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { parse } from '../../src/core/parser.js';
 import { parseOk } from '../fixtures/parse.js';

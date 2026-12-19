@@ -7,6 +7,11 @@
 
 export { BushSCADRenderer } from './core/bushscad-renderer.js';
 export type {
+  ComparisonCategory,
+  ComparisonMeshes,
+  ComparisonDisplay,
+} from './scene/model-comparison-layer.js';
+export type {
   ModelPointerCallbacks,
   ModelPointerPosition,
 } from './scene/model-pointer-controller.js';

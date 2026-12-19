@@ -1,0 +1,3 @@
+part model {
+  obj block = cube([10, 10, 10]);
+}

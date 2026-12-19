@@ -1,19 +1,7 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-metadata.ts
- * @purpose Parses metadata for the statements in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { MetadataAssignment } from '@bushscad/ir';
 import type { Parser } from '../core/parser.js';
 
-/**
- * Parses explicit metadata assignment statements for part and object defaults.
- * Metadata now uses statement syntax such as `part.color = #2563EB;` instead
- * of loose `color:` or `material:` body declarations. Keeping this parser
- * separate prevents metadata from becoming a general assignment expression.
- */
+/** Preserve the target kind so object overrides stay separate from part defaults. */
 export function parseMetadataAssignment(p: Parser): MetadataAssignment {
   const start = p.peek().span;
   const targetToken = p.advance();
@@ -56,14 +44,10 @@ export function parseMetadataAssignment(p: Parser): MetadataAssignment {
   };
 }
 
-/**
- * Rejects `this.color` and `this.material` as metadata assignment targets.
- * `this.` remains reserved for contextual face/plane data and should not mix
- * with part or object metadata state.
- */
+/** Diagnose contextual geometry reads separately from unknown metadata properties. */
 export function rejectThisMetadataAssignment(p: Parser): never {
   const start = p.peek().span;
-  p.advance(); // THIS
+  p.advance();
   p.expect('DOT');
   const property = p.advance();
   if (property.value === 'color' || property.value === 'material') {

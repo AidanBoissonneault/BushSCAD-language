@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file 20-1-mounting-plate.test.ts
- * @purpose Tests 20 1 mounting plate behavior in the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type {
   IRChamfer,
   IRCut,
@@ -117,7 +110,7 @@ part plate {
     const { program } = evalOk(SRC);
     const cuts = opsOfKind<IRCut>(program.ops, 'cut');
     const offsets = cuts.map((c) => ({ x: c.from.offsetX, y: c.from.offsetY }));
-    // grid with spacing: i = col*spacingX, j = row*spacingY — use directly: x = 8 + i, y = 6 + j
+    // Grid bindings already include spacing, so a second scale would move the holes.
     expect(offsets).toContainEqual({ x: 8, y: 6 }); // col=0, row=0
     expect(offsets).toContainEqual({ x: 52, y: 6 }); // col=1, row=0
     expect(offsets).toContainEqual({ x: 8, y: 34 }); // col=0, row=1

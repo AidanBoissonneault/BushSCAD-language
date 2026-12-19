@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file materials.ts
- * @purpose Provides materials behavior for the materials in IR package.
- * @last-edited October 6, 2026
- */
-
 import type {
   MaterialAppearance,
   MaterialContext,
@@ -212,16 +205,12 @@ export const BUILTIN_MATERIALS: MaterialAppearance[] = [
   },
 ];
 
-/**
- * Handles empty material context in the materials flow.
- */
+/** Assignments belong to one evaluation even when the built-in catalog is shared. */
 export function emptyMaterialContext(): MaterialContext {
   return { assignments: [], catalog: BUILTIN_MATERIALS };
 }
 
-/**
- * Normalizes material key into the canonical form.
- */
+/** Display names and hyphenated IDs must resolve to the same lookup key. */
 export function normalizeMaterialKey(value: string): string {
   return value
     .trim()
@@ -229,29 +218,25 @@ export function normalizeMaterialKey(value: string): string {
     .replace(/[^a-z0-9]+/g, '');
 }
 
-/**
- * Builds the material data required by the current operation.
- */
+/** The exact key must come first because fallback lookup uses spelling order. */
 export function materialKeyVariants(value: string): string[] {
   const key = normalizeMaterialKey(value);
-  const variants = new Set<string>([key]);
+  const variants = [key];
 
   if (key.endsWith('ies') && key.length > 3)
-    variants.add(`${key.slice(0, -3)}y`);
-  if (key.endsWith('s') && key.length > 1) variants.add(key.slice(0, -1));
-  if (key === 'feet') variants.add('foot');
+    variants.push(`${key.slice(0, -3)}y`);
+  if (key.endsWith('s') && key.length > 1) variants.push(key.slice(0, -1));
+  if (key === 'feet') variants.push('foot');
 
   if (key.endsWith('y') && key.length > 1)
-    variants.add(`${key.slice(0, -1)}ies`);
-  if (!key.endsWith('s')) variants.add(`${key}s`);
-  if (key === 'foot') variants.add('feet');
+    variants.push(`${key.slice(0, -1)}ies`);
+  if (!key.endsWith('s')) variants.push(`${key}s`);
+  if (key === 'foot') variants.push('feet');
 
-  return [...variants];
+  return variants;
 }
 
-/**
- * Returns material by name from the supplied input.
- */
+/** Catalog order breaks ties between matching display names and IDs. */
 export function findMaterialByName(
   catalog: MaterialAppearance[],
   nameOrId: string,
@@ -266,32 +251,42 @@ export function findMaterialByName(
   );
 }
 
-/**
- * Returns assigned material from the supplied input.
- */
+/** Exact overrides are last-wins, but inferred spellings retain the first assignment. */
+function indexAssignments(assignments: MaterialContext['assignments']) {
+  const exact = new Map<string, MaterialAppearance>();
+  const byVariant = new Map<string, MaterialAppearance>();
+  for (const assignment of assignments) {
+    const variants = materialKeyVariants(assignment.target);
+    exact.set(variants[0], assignment.material);
+    for (const variant of variants) {
+      if (!byVariant.has(variant)) byVariant.set(variant, assignment.material);
+    }
+  }
+  return { exact, byVariant };
+}
+
+/** A candidate's spelling variants take priority over exact matches in outer scopes. */
 export function findAssignedMaterial(
   context: MaterialContext,
   candidates: string[],
 ): MaterialAppearance | null {
-  const exact = new Map(
-    context.assignments.map((assignment) => [
-      normalizeMaterialKey(assignment.target),
-      assignment.material,
-    ]),
-  );
+  const { assignments } = context;
+  if (!assignments.length || !candidates.length) return null;
 
-  const byVariant = new Map<string, MaterialAppearance>();
-  for (const assignment of context.assignments) {
-    for (const variant of materialKeyVariants(assignment.target)) {
-      if (!byVariant.has(variant)) byVariant.set(variant, assignment.material);
-    }
+  // A direct object override wins before any scope or spelling fallback.
+  const first = normalizeMaterialKey(candidates[0]);
+  for (let i = assignments.length - 1; i >= 0; i--) {
+    const { target, material } = assignments[i];
+    if (normalizeMaterialKey(target) === first) return material;
   }
 
+  const { exact, byVariant } = indexAssignments(assignments);
   for (const candidate of candidates) {
-    const exactMatch = exact.get(normalizeMaterialKey(candidate));
+    const variants = materialKeyVariants(candidate);
+    const exactMatch = exact.get(variants[0]);
     if (exactMatch) return exactMatch;
 
-    for (const variant of materialKeyVariants(candidate)) {
+    for (const variant of variants) {
       const match = byVariant.get(variant);
       if (match) return match;
     }
@@ -300,9 +295,7 @@ export function findAssignedMaterial(
   return null;
 }
 
-/**
- * Handles color material in the materials flow.
- */
+/** Raw colors need stable IDs and a default finish to share the material rendering path. */
 export function colorMaterial(color: string): MaterialAppearance {
   const normalized = color.startsWith('#')
     ? color.toUpperCase()

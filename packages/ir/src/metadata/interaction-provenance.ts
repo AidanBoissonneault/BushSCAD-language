@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file interaction-provenance.ts
- * @purpose Provides interaction provenance behavior for the metadata in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { IRPlacement, SourceSpan } from '../shared/ir-core.js';
 import type { ResolvedSelectorKind } from '../references/resolved-selection.js';
 import type {
@@ -12,10 +5,6 @@ import type {
   InteractionSketchInstance,
 } from './sketch-instances.js';
 
-/**
- * Accepted values for interaction entity kind are 'part', 'object', 'generated-instance',
- * 'sketch', 'surface', 'imported', 'face', 'edge', 'corner', and 'point'.
- */
 export type InteractionEntityKind =
   | 'part'
   | 'object'
@@ -28,10 +17,6 @@ export type InteractionEntityKind =
   | 'corner'
   | 'point';
 
-/**
- * Interaction entity, including identifier, operation kind, name, owner id, and declaration
- * span.
- */
 export type InteractionEntity = {
   readonly id: string;
   readonly kind: InteractionEntityKind;
@@ -49,10 +34,6 @@ export type InteractionEntity = {
   readonly rendered: boolean;
 };
 
-/**
- * Interaction effect, including identifier, operation kind, span, input entity ids, and output
- * entity ids.
- */
 export type InteractionEffect = {
   readonly id: string;
   readonly kind: string;
@@ -61,9 +42,6 @@ export type InteractionEffect = {
   readonly outputEntityIds: readonly string[];
 };
 
-/**
- * Interaction invocation, including identifier, name, span, link span, and entity ids.
- */
 export type InteractionInvocation = {
   readonly id: string;
   readonly name: string;
@@ -72,17 +50,11 @@ export type InteractionInvocation = {
   readonly entityIds: readonly string[];
 };
 
-/**
- * Interaction reference segment, including span and target ids.
- */
 export type InteractionReferenceSegment = {
   readonly span: SourceSpan;
   readonly targetIds: readonly string[];
 };
 
-/**
- * Interaction reference, including identifier, span, group span, segments, and target ids.
- */
 export type InteractionReference = {
   readonly id: string;
   readonly span: SourceSpan;
@@ -91,10 +63,6 @@ export type InteractionReference = {
   readonly targetIds: readonly string[];
 };
 
-/**
- * Interaction face range, including identifier, owner entity id, semantic target identifiers,
- * triangle start, and triangle count.
- */
 export type InteractionFaceRange = {
   readonly id: string;
   readonly ownerEntityId: string;
@@ -103,10 +71,6 @@ export type InteractionFaceRange = {
   readonly triangleCount: number;
 };
 
-/**
- * Interaction polyline, including identifier, owner entity id, semantic target identifiers, and
- * point geometry.
- */
 export type InteractionPolyline = {
   readonly id: string;
   readonly ownerEntityId: string;
@@ -114,10 +78,6 @@ export type InteractionPolyline = {
   readonly points: readonly number[];
 };
 
-/**
- * Interaction point, including identifier, owner entity id, semantic target identifiers, point,
- * and role.
- */
 export type InteractionPoint = {
   readonly id: string;
   readonly ownerEntityId: string;
@@ -126,10 +86,6 @@ export type InteractionPoint = {
   readonly role?: 'reference-point';
 };
 
-/**
- * Interaction mesh topology, including mesh index, part entity id, object entity id, faces, and
- * edges.
- */
 export type InteractionMeshTopology = {
   readonly meshIndex: number;
   readonly partEntityId: string;

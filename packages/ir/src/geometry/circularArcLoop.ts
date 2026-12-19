@@ -1,16 +1,5 @@
-/**
- * @author Aidan Boissonneault
- * @file circularArcLoop.ts
- * @purpose Provides circular arc loop behavior for the geometry in IR package.
- * @last-edited October 6, 2026
- */
-
 import { arcCenterCandidates } from './geometry.js';
-import { circularArcEndpointKeys } from './circularArcVertices.js';
 
-/**
- * Circular arc, including from, to, radius, and clockwise.
- */
 export type CircularArc = {
   from: [number, number];
   to: [number, number];
@@ -18,11 +7,6 @@ export type CircularArc = {
   clockwise: boolean;
 };
 
-/**
- * Accepted values for circular arc loop failure reason are 'wrong-segment-count', 'degenerate',
- * 'open-loop', 'mixed-radius', 'mixed-center', 'inconsistent-winding', and
- * 'not-full-revolution'.
- */
 export type CircularArcLoopFailureReason =
   | 'wrong-segment-count'
   | 'degenerate'
@@ -32,10 +16,6 @@ export type CircularArcLoopFailureReason =
   | 'inconsistent-winding'
   | 'not-full-revolution';
 
-/**
- * Circular arc loop analysis accepts { recognized: true; center: [number, number]; radi and {
- * recognized: false; reason: CircularArcLoopFailur.
- */
 export type CircularArcLoopAnalysis =
   | {
       recognized: true;
@@ -45,20 +25,9 @@ export type CircularArcLoopAnalysis =
     }
   | { recognized: false; reason: CircularArcLoopFailureReason };
 
-/**
- * Type used for oriented arc.
- */
-type OrientedArc = CircularArc;
-
 const FULL_TURN = Math.PI * 2;
 
-/**
- * Proves that radius arcs form one exact circular revolution.
- * Sketch minification and OCCT edge coalescing must agree about when an arc
- * chain is safely equivalent to one circle. The proof ignores declaration
- * order and direction while rejecting gaps, repeated coverage, and mixed
- * geometric intent.
- */
+/** Only one complete revolution can replace the source arcs without changing geometry. */
 export function analyzeCircularArcLoop(
   arcs: CircularArc[],
   tolerance = 1e-7,
@@ -80,18 +49,15 @@ export function analyzeCircularArcLoop(
   if (!ordered.every((arc) => near(arc.radius, radius, tolerance))) {
     return failure('mixed-radius');
   }
-  const centers = ordered.map((arc) => directedArcCenter(arc));
-  if (centers.some((candidate) => !candidate)) {
-    return failure('degenerate');
+  const centers: [number, number][] = [];
+  for (const arc of ordered) {
+    const candidate = directedArcCenter(arc);
+    if (!candidate) return failure('degenerate');
+    centers.push(candidate);
   }
-  const exactCenters = centers.filter(
-    (candidate): candidate is [number, number] => candidate !== null,
-  );
-  const center = averagePoint(exactCenters);
+  const center = averagePoint(centers);
   if (
-    centers.some(
-      (candidate) => !candidate || pointDistance(candidate, center) > tolerance,
-    ) ||
+    centers.some((candidate) => pointDistance(candidate, center) > tolerance) ||
     ordered.some(
       (arc) =>
         !pointHasRadius(arc.from, center, radius, tolerance) ||
@@ -116,7 +82,7 @@ export function analyzeCircularArcLoop(
   };
 }
 
-/** Resolves the minor-sweep center selected by an arc's direction. */
+/** The winding selects the minor arc when two centers satisfy the chord. */
 export function directedArcCenter(arc: CircularArc): [number, number] | null {
   const candidates = arcCenterCandidates(arc.from, arc.to, arc.radius);
   if (!candidates) return null;
@@ -127,38 +93,34 @@ export function directedArcCenter(arc: CircularArc): [number, number] | null {
   );
 }
 
-/**
- * Handles ordered arc cycle in the geometry flow.
- */
+/** A deterministic start vertex keeps the traversal stable when a profile is reordered. */
 function orderedArcCycle(
   arcs: CircularArc[],
   keys: { from: string; to: string }[],
-): OrientedArc[] | null {
+): CircularArc[] | null {
   const incident = arcIncidence(keys);
   if (!incidenceIsOneCycle(incident, arcs.length)) return null;
   const startVertex = [...incident.keys()].sort()[0];
-  const firstIndex = Math.min(...(incident.get(startVertex) ?? []));
+  const firstIndex = incident.get(startVertex)![0];
   return walkArcCycle(arcs, keys, incident, startVertex, firstIndex);
 }
 
-/**
- * Creates an arc from its center, radius, and angular limits.
- */
+/** Each endpoint needs its incident arcs in declaration order to break traversal ties. */
 function arcIncidence(
   keys: { from: string; to: string }[],
 ): Map<string, number[]> {
   const incident = new Map<string, number[]>();
   keys.forEach(({ from, to }, index) => {
     if (from === to) return;
-    incident.set(from, [...(incident.get(from) ?? []), index]);
-    incident.set(to, [...(incident.get(to) ?? []), index]);
+    for (const key of [from, to]) {
+      const indices = incident.get(key);
+      if (indices) indices.push(index);
+      else incident.set(key, [index]);
+    }
   });
   return incident;
 }
 
-/**
- * Handles incidence is one cycle in the geometry flow.
- */
 function incidenceIsOneCycle(
   incident: Map<string, number[]>,
   arcCount: number,
@@ -169,18 +131,16 @@ function incidenceIsOneCycle(
   );
 }
 
-/**
- * Handles walk arc cycle in the geometry flow.
- */
+/** Degree two also permits disconnected rings, so the walk must consume every arc. */
 function walkArcCycle(
   arcs: CircularArc[],
   keys: { from: string; to: string }[],
   incident: Map<string, number[]>,
   startVertex: string,
   firstIndex: number,
-): OrientedArc[] | null {
+): CircularArc[] | null {
   const used = new Set<number>();
-  const ordered: OrientedArc[] = [];
+  const ordered: CircularArc[] = [];
   let vertex = startVertex;
   let arcIndex = firstIndex;
   while (!used.has(arcIndex)) {
@@ -196,14 +156,12 @@ function walkArcCycle(
   return used.size === arcs.length && vertex === startVertex ? ordered : null;
 }
 
-/**
- * Handles orient arc in the geometry flow.
- */
+/** Walking an arc backwards reverses its winding as well as its endpoints. */
 function orientArc(
   arc: CircularArc,
   keys: { from: string; to: string },
   vertex: string,
-): { arc: OrientedArc; nextVertex: string } | null {
+): { arc: CircularArc; nextVertex: string } | null {
   if (keys.from === vertex) {
     return { arc, nextVertex: keys.to };
   }
@@ -219,9 +177,6 @@ function orientArc(
   };
 }
 
-/**
- * Returns a valid arc value, or null when no candidate is usable.
- */
 function validArc(arc: CircularArc, tolerance: number): boolean {
   const chord = pointDistance(arc.from, arc.to);
   return (
@@ -232,19 +187,14 @@ function validArc(arc: CircularArc, tolerance: number): boolean {
   );
 }
 
-/**
- * Handles joins are closed in the geometry flow.
- */
-function joinsAreClosed(arcs: OrientedArc[], tolerance: number): boolean {
+/** Transitive clustering can join endpoints farther apart than the modeling tolerance. */
+function joinsAreClosed(arcs: CircularArc[], tolerance: number): boolean {
   return arcs.every(
     (arc, index) =>
       pointDistance(arc.to, arcs[(index + 1) % arcs.length].from) <= tolerance,
   );
 }
 
-/**
- * Creates point geometry from the supplied coordinates.
- */
 function pointHasRadius(
   point: [number, number],
   center: [number, number],
@@ -254,18 +204,13 @@ function pointHasRadius(
   return near(pointDistance(point, center), radius, tolerance);
 }
 
-/**
- * Handles directed arc sweep in the geometry flow.
- */
+/** A reversed sweep must not cancel another arc when checking full coverage. */
 function directedArcSweep(center: [number, number], arc: CircularArc): number {
   const start = Math.atan2(arc.from[1] - center[1], arc.from[0] - center[0]);
   const end = Math.atan2(arc.to[1] - center[1], arc.to[0] - center[0]);
   return normalizeAngle(arc.clockwise ? start - end : end - start);
 }
 
-/**
- * Normalizes angle into the canonical form.
- */
 function normalizeAngle(angle: number): number {
   let normalized = angle;
   while (normalized < 0) normalized += FULL_TURN;
@@ -273,16 +218,10 @@ function normalizeAngle(angle: number): number {
   return normalized;
 }
 
-/**
- * Handles near in the geometry flow.
- */
 function near(first: number, second: number, tolerance: number): boolean {
   return Math.abs(first - second) <= tolerance;
 }
 
-/**
- * Handles average point in the geometry flow.
- */
 function averagePoint(points: [number, number][]): [number, number] {
   return [
     stableAverage(points.map((point) => point[0])),
@@ -290,17 +229,12 @@ function averagePoint(points: [number, number][]): [number, number] {
   ];
 }
 
-/**
- * Handles stable average in the geometry flow.
- */
+/** Sort the temporary values before summing so input order cannot change rounding. */
 function stableAverage(values: number[]): number {
-  const ordered = [...values].sort((first, second) => first - second);
+  const ordered = values.sort((first, second) => first - second);
   return ordered.reduce((sum, value) => sum + value, 0) / ordered.length;
 }
 
-/**
- * Creates point geometry from the supplied coordinates.
- */
 function pointDistance(
   first: [number, number],
   second: [number, number],
@@ -308,11 +242,39 @@ function pointDistance(
   return Math.hypot(first[0] - second[0], first[1] - second[1]);
 }
 
-/**
- * Handles failure in the geometry flow.
- */
 function failure(
   reason: CircularArcLoopFailureReason,
 ): CircularArcLoopAnalysis {
   return { recognized: false, reason };
+}
+
+/** Solver noise can separate coincident endpoints. Keep authored pair order so
+ * transitive joins retain the same vertex keys even at large world offsets.
+ */
+function circularArcEndpointKeys(arcs: CircularArc[], tolerance: number) {
+  const points: [number, number][] = [];
+  for (const arc of arcs) points.push(arc.from, arc.to);
+  const parents = points.map((_, i) => i);
+  for (let i = 0; i < points.length; i++) {
+    const first = points[i];
+    for (let j = i + 1; j < points.length; j++) {
+      const second = points[j];
+      if (Math.abs(first[0] - second[0]) > tolerance) continue;
+      if (pointDistance(first, second) <= tolerance) {
+        parents[root(parents, j)] = root(parents, i);
+      }
+    }
+  }
+  return arcs.map((_, i) => ({
+    from: `vertex_${root(parents, 2 * i)}`,
+    to: `vertex_${root(parents, 2 * i + 1)}`,
+  }));
+}
+
+function root(parents: number[], index: number): number {
+  while (parents[index] !== index) {
+    parents[index] = parents[parents[index]];
+    index = parents[index];
+  }
+  return index;
 }

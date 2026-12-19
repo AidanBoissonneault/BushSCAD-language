@@ -1,23 +1,6 @@
-/**
- * @author Aidan Boissonneault
- * @file geometry.ts
- * @purpose Defines common 2D and 3D points and bounds and provides bounds calculations.
- * @last-edited October 6, 2026
- */
-
-/**
- * point2 represented by readonly [number, number].
- */
-
 export type Point2 = readonly [number, number];
-/**
- * point3 represented by readonly [number, number, number].
- */
 export type Point3 = readonly [number, number, number];
 
-/**
- * Bounds2, including x min, x max, y min, and y max.
- */
 export interface Bounds2 {
   xMin: number;
   xMax: number;
@@ -25,19 +8,12 @@ export interface Bounds2 {
   yMax: number;
 }
 
-/**
- * Bounds3, including z min and z max.
- */
 export interface Bounds3 extends Bounds2 {
   zMin: number;
   zMax: number;
 }
 
-/**
- * Computes finite 2D bounds from a point iterable.
- * Sketch metrics and preview rendering need identical min/max behavior while
- * adapting the result shape for their own callers.
- */
+/** Sketch metrics and preview framing must agree on empty and nonfinite input. */
 export function bounds2FromPoints(
   points: Iterable<readonly [number, number, ...number[]]>,
 ): Bounds2 | null {
@@ -54,34 +30,28 @@ export function bounds2FromPoints(
   return Number.isFinite(xMin) ? { xMin, xMax, yMin, yMax } : null;
 }
 
-/**
- * Computes bounds from a non-empty 3D point list.
- */
+/** Reuse the XY bounds contract so an empty point set never acquires a fabricated depth. */
 export function bounds3FromPoints(points: Point3[]): Bounds3 | null {
-  if (points.length === 0) return null;
   const xyBounds = bounds2FromPoints(points);
   if (!xyBounds) return null;
   let zMin = points[0][2];
   let zMax = points[0][2];
-  for (const [, , z] of points.slice(1)) {
+  for (let i = 1; i < points.length; i++) {
+    const z = points[i][2];
     zMin = Math.min(zMin, z);
     zMax = Math.max(zMax, z);
   }
   return { ...xyBounds, zMin, zMax };
 }
 
-/**
- * Handles normalize2 in the geometry flow.
- */
+/** Degenerate directions need a stable fallback to keep placement transforms finite. */
 export function normalize2(x: number, y: number): [number, number] {
   const len = Math.hypot(x, y);
   if (!Number.isFinite(len) || len <= 1e-9) return [0, -1];
   return [x / len, y / len];
 }
 
-/**
- * Builds the profile data required by the current operation.
- */
+/** The selected axis determines which local coordinate represents height. */
 export function profilePointToRevolveLocal(
   axis: 'x' | 'y' | 'z',
   radius: number,
@@ -97,27 +67,16 @@ export function profilePointToRevolveLocal(
   }
 }
 
-/**
- * Builds the profile data required by the current operation.
- */
+/** Revolve normals must use the same axis permutation as profile points. */
 export function profileVectorToRevolveLocal(
   axis: 'x' | 'y' | 'z',
   radial: number,
   axial: number,
 ): [number, number, number] {
-  switch (axis) {
-    case 'x':
-      return [axial, radial, 0];
-    case 'y':
-      return [radial, axial, 0];
-    case 'z':
-      return [radial, 0, axial];
-  }
+  return profilePointToRevolveLocal(axis, radial, axial);
 }
 
-/**
- * Resolves the outward local normal for a plant line in a revolve profile.
- */
+/** The directed plant line fixes which side of a revolved profile faces outward. */
 export function revolvePlantLineLocalNormal(
   from: Point2,
   to: Point2,
@@ -129,9 +88,7 @@ export function revolvePlantLineLocalNormal(
   return profileVectorToRevolveLocal(axis, radial, axial);
 }
 
-/**
- * Returns the two possible centers for an arc defined by endpoints and radius.
- */
+/** Both centers satisfy the chord, so the caller must choose using its winding convention. */
 export function arcCenterCandidates(
   from: Point2,
   to: Point2,

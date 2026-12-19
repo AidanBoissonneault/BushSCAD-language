@@ -1,21 +1,9 @@
-/**
- * @author Aidan Boissonneault
- * @file solid-primitives.test.ts
- * @purpose Tests solid primitives behavior in the geometry in parser package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import type { ObjDecl, SolidPrimitiveOp } from '@bushscad/ir';
-import { parse } from '../../src/index.js';
+import { parseOk } from '../fixtures/parse.js';
 
-/**
- * Parses primitive from the supplied source into the geometry representation.
- */
 function parsePrimitive(source: string): SolidPrimitiveOp {
-  const result = parse(source, 'solid-primitives.bscd');
-  expect(result.errors).toEqual([]);
-  const obj = result.ast.statements[0] as ObjDecl;
+  const obj = parseOk(source).statements[0] as ObjDecl;
   expect(obj.operation.kind).toBe('solidPrimitive');
   return obj.operation as SolidPrimitiveOp;
 }

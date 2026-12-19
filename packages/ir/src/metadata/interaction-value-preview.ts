@@ -1,28 +1,20 @@
-/**
- * @author Aidan Boissonneault
- * @file interaction-value-preview.ts
- * @purpose Provides interaction value preview behavior for the metadata in IR package.
- * @last-edited October 6, 2026
- */
-
 import type {
   InteractionEntity,
   InteractionSnapshot,
 } from './interaction-provenance.js';
 import type { ResolvedSelectorKind } from '../references/resolved-selection.js';
 
+import { interactionEntityMap } from './interaction-lookup/source-entities.js';
+
 const DEFAULT_PREVIEW_LIMIT = 12;
 
-/**
- * Interaction value preview, including total, values, and omitted.
- */
 export type InteractionValuePreview = {
   readonly total: number;
   readonly values: readonly string[];
   readonly omitted: number;
 };
 
-/** Formats expanded members as a readable Markdown list for editor hovers. */
+/** Hover text must disclose omitted members so a truncated list cannot imply a smaller selection. */
 export function formatInteractionValuePreview(
   preview: InteractionValuePreview,
 ): string {
@@ -31,73 +23,54 @@ export function formatInteractionValuePreview(
   return `Expanded values (${preview.total}):\n${values}${omitted}`;
 }
 
-/**
- * Describes the concrete values hidden behind one compiler-backed source link.
- * Selector variables, wildcards, generated declarations, and built-in topology
- * selectors can look singular in source while resolving to an ordered array.
- * The immutable snapshot is the only trustworthy source for that expansion.
- */
+/** One source selector can expand to many ordered values even when its geometry has been consumed. */
 export function interactionValuePreview(
   snapshot: InteractionSnapshot,
   entityIds: readonly string[],
   topologyIds: readonly string[],
   limit = DEFAULT_PREVIEW_LIMIT,
 ): InteractionValuePreview | null {
-  const entities = new Map(
-    snapshot.entities.map((entity) => [entity.id, entity]),
-  );
+  const entities = interactionEntityMap(snapshot);
   const linkedEntities = [...new Set(entityIds)]
     .map((id) => entities.get(id))
     .filter((entity) => entity !== undefined);
-  const concreteTopologyIds = [...new Set(topologyIds)];
-  const values =
-    linkedEntities.length > 1
-      ? disambiguatedEntityNames(
-          linkedEntities.map((entity) => displayName(entity, entities)),
-        )
-      : linkedEntities.length === 1 &&
-          selectorCollectionKind(linkedEntities[0]!.selectorKind) &&
-          collectionValueCount(linkedEntities[0]!, concreteTopologyIds) > 1
-        ? collectionValues(linkedEntities[0]!, entities, concreteTopologyIds)
-        : [];
-  if (values.length <= 1) return null;
-
   const safeLimit = Math.max(1, Math.floor(limit));
+  if (linkedEntities.length === 1) {
+    const entity = linkedEntities[0];
+    if (!entity.selectorKind || !COLLECTION_SELECTOR_KINDS.has(entity.selectorKind)) {
+      return null;
+    }
+    return collectionPreview(entity, entities, topologyIds, safeLimit);
+  }
+  if (!linkedEntities.length) return null;
+  const names = linkedEntities.map((entity) => displayName(entity, entities));
   return {
-    total: values.length,
-    values: values.slice(0, safeLimit),
-    omitted: Math.max(0, values.length - safeLimit),
+    total: names.length,
+    values: disambiguatedEntityNames(names, safeLimit),
+    omitted: Math.max(0, names.length - safeLimit),
   };
 }
 
-/** Prefers concrete compiler descriptions while retaining legacy snapshots. */
-function collectionValues(
+/** Execution-time membership survives later cuts. Generate only the visible fallback rows. */
+function collectionPreview(
   entity: InteractionEntity,
   entities: ReadonlyMap<string, InteractionEntity>,
-  concreteTopologyIds: readonly string[],
-): string[] {
-  if (entity.collectionValues?.length) return [...entity.collectionValues];
-  return Array.from(
-    { length: collectionValueCount(entity, concreteTopologyIds) },
-    (_, index) => `${displayName(entity, entities)}[${index}]`,
-  );
-}
-
-/** Uses the compiler-recorded selection size before final topology fallback. */
-function collectionValueCount(
-  entity: InteractionEntity,
-  concreteTopologyIds: readonly string[],
-): number {
-  return entity.collectionValueCount ?? concreteTopologyIds.length;
-}
-
-/**
- * Handles selector collection kind in the metadata flow.
- */
-function selectorCollectionKind(
-  kind: InteractionEntity['selectorKind'],
-): boolean {
-  return Boolean(kind && COLLECTION_SELECTOR_KINDS.has(kind));
+  topologyIds: readonly string[],
+  limit: number,
+): InteractionValuePreview | null {
+  const count = entity.collectionValueCount ?? new Set(topologyIds).size;
+  if (!(count > 1)) return null;
+  const recorded = entity.collectionValues;
+  const total = recorded?.length || Math.floor(count);
+  if (total <= 1) return null;
+  const name = displayName(entity, entities);
+  const values = recorded?.length
+    ? recorded.slice(0, limit)
+    : Array.from(
+        { length: Math.min(total, limit) },
+        (_, index) => `${name}[${index}]`,
+      );
+  return { total, values, omitted: Math.max(0, total - limit) };
 }
 
 const COLLECTION_SELECTOR_KINDS = new Set<ResolvedSelectorKind>([
@@ -109,9 +82,7 @@ const COLLECTION_SELECTOR_KINDS = new Set<ResolvedSelectorKind>([
   'object-edges',
 ]);
 
-/**
- * Handles display name in the metadata flow.
- */
+/** Instance paths distinguish generated objects that share an authored name. */
 function displayName(
   entity: InteractionEntity,
   entities: ReadonlyMap<string, InteractionEntity>,
@@ -130,14 +101,15 @@ function displayName(
       : entity.name;
 }
 
-/**
- * Handles disambiguated entity names in the metadata flow.
- */
-function disambiguatedEntityNames(names: readonly string[]): string[] {
+/** A visible name may collide with a member beyond the preview limit. */
+function disambiguatedEntityNames(
+  names: readonly string[],
+  limit: number,
+): string[] {
   const totals = new Map<string, number>();
   const seen = new Map<string, number>();
   for (const name of names) totals.set(name, (totals.get(name) ?? 0) + 1);
-  return names.map((name) => {
+  return names.slice(0, limit).map((name) => {
     if ((totals.get(name) ?? 0) === 1) return name;
     const index = seen.get(name) ?? 0;
     seen.set(name, index + 1);

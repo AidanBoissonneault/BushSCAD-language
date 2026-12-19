@@ -1,29 +1,13 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-path-points.ts
- * @purpose Parses path points for the paths in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { Expr } from '@bushscad/ir';
 import type { Parser } from '../core/parser.js';
 import type { Token } from '../core/token-types.js';
 
-/**
- * Parsed line points is tagged by kind: 'explicit' carries start, end, 'inferred' carries end,
- * and 'invalid'.
- */
 type ParsedLinePoints =
   | { kind: 'explicit'; start: [Expr, Expr]; end: [Expr, Expr] }
   | { kind: 'inferred'; end: [Expr, Expr] }
   | { kind: 'invalid' };
 
-/**
- * Normalizes path-local line arguments into explicit or cursor-inferred points.
- * `line(...)` accepts one endpoint as either `x, y` or `(x, y)`, but explicit
- * two-point lines must use tuple point syntax to avoid ambiguous coordinate
- * lists.
- */
+/** Two scalar coordinates denote one endpoint. Two explicit endpoints require tuples. */
 export function parseLinePoints(args: Expr[]): ParsedLinePoints {
   if (args.length === 1 && isPointExpr(args[0])) {
     return { kind: 'inferred', end: pointFromExpr(args[0]) };
@@ -41,9 +25,7 @@ export function parseLinePoints(args: Expr[]): ParsedLinePoints {
   return { kind: 'invalid' };
 }
 
-/**
- * Creates line geometry from the supplied endpoints.
- */
+/** Four scalars usually mean the author omitted both endpoint tuple delimiters. */
 export function linePointError(args: Expr[]): string {
   if (args.length === 4) {
     return 'line() with two points must use point tuples: line((x1, y1), (x2, y2)). Use line(x, y) or line((x, y)) for one cursor endpoint.';
@@ -51,236 +33,139 @@ export function linePointError(args: Expr[]): string {
   return 'line() in path() expects line((x1, y1), (x2, y2)), line(x, y), or line((x, y)).';
 }
 
-/** One positional or named arc value, or a contextual direction word. */
-type ArcArg =
-  | { kind: 'expr'; expr: Expr; name?: string }
-  | { kind: 'direction'; direction: 'cw' | 'ccw'; span: Token['span'] };
-
-/** Normalized endpoints and options used by the path segment AST. */
-type NormalizedArcArgs = {
-  start?: [Expr, Expr];
-  end: [Expr, Expr];
-  radius?: Expr;
-  direction: 'cw' | 'ccw';
-};
-
-/**
- * Parses arc inputs while preserving positional values, optional labels, and
- * contextual direction words. Two endpoints are sufficient for a semicircle.
- */
-export function parseArcArgs(p: Parser): ArcArg[] {
-  const state: ArcArgParserState = {
-    args: [],
-    seenNames: new Set(),
-    sawDirection: false,
-  };
+/** Leave the closing token for callers that attach errors to it. */
+export function parseExprList(p: Parser): Expr[] {
+  const args: Expr[] = [];
   while (!p.check('RPAREN', 'EOF')) {
-    parseOneArcArgument(p, state);
+    args.push(p.parseExpr());
     if (!p.eat('COMMA')) break;
   }
-  return state.args;
+  return args;
 }
 
-/** Tracks canonical named slots while one arc call is parsed. */
-type ArcArgParserState = {
-  args: ArcArg[];
-  seenNames: Set<string>;
-  sawDirection: boolean;
-};
+/** Invalid endpoints need a complete coordinate pair for later recovery. */
+export function missingPoint(p: Parser): [Expr, Expr] {
+  const span = p.peek().span;
+  return [
+    { kind: 'number', value: 0, span },
+    { kind: 'number', value: 0, span },
+  ];
+}
 
-/** Parses one arc value or contextual direction token. */
-function parseOneArcArgument(p: Parser, state: ArcArgParserState): void {
-  if (isAnyDirectionToken(p.peek())) {
-    parseBareArcDirection(p, state);
+type Point = [Expr, Expr];
+type Direction = 'cw' | 'ccw';
+type ArcValues = {
+  start?: Expr;
+  end?: Expr;
+  radius?: Expr;
+  direction?: Direction | null;
+  tuples: Point[];
+  values: Expr[];
+};
+type Endpoints = { start?: Point; end?: Point; radius?: Expr };
+
+/** A late endpoint label can change which end a single positional tuple denotes. */
+export function parseArcArgs(p: Parser) {
+  const args: ArcValues = { tuples: [], values: [] };
+  while (!p.check('RPAREN', 'EOF')) {
+    parseArcValue(p, args);
+    if (!p.eat('COMMA')) break;
+  }
+  const points = positionalPoints(args);
+  if (!points) return null;
+  const end = tuplePoint(args.end) ?? points.end;
+  if (!end) return null;
+  return {
+    start: tuplePoint(args.start) ?? points.start,
+    end,
+    radius: args.radius ?? points.radius,
+    direction: args.direction ?? 'ccw',
+  };
+}
+
+/** Bare direction words take precedence over expression and label parsing. */
+function parseArcValue(p: Parser, args: ArcValues): void {
+  const token = p.peek();
+  const direction = bareDirection(token);
+  if (direction) {
+    p.advance();
+    setDirection(p, args, direction, token.span);
     return;
   }
   const named = p.parseNamedExprArg();
   if (named) {
-    parseNamedArcArgument(p, state, named[0], named[1]);
+    bindArcLabel(p, args, ...named);
     return;
   }
-  state.args.push({ kind: 'expr', expr: p.parseExpr() });
+  const value = p.parseExpr();
+  if (isPointExpr(value)) args.tuples.push(pointFromExpr(value));
+  else args.values.push(value);
 }
 
-/** Adds a contextual cw/ccw value once. */
-function parseBareArcDirection(p: Parser, state: ArcArgParserState): void {
-  const token = p.advance();
-  if (state.sawDirection) {
-    p.addError("arc() got duplicate argument 'direction'", token.span);
-    return;
-  }
-  state.args.push({
-    kind: 'direction',
-    direction: isDirectionToken(token, 'cw') ? 'cw' : 'ccw',
-    span: token.span,
-  });
-  state.sawDirection = true;
-}
-
-/** Validates and records one labeled arc input. */
-function parseNamedArcArgument(
+/** An invalid direction still occupies the slot, but recovery defaults to counterclockwise. */
+function setDirection(
   p: Parser,
-  state: ArcArgParserState,
+  args: ArcValues,
+  direction: Direction | undefined,
+  span: Token['span'],
+): void {
+  if (args.direction !== undefined) {
+    p.addError("arc() got duplicate argument 'direction'", span);
+    return;
+  }
+  if (!direction) p.addError("arc() direction must be 'cw' or 'ccw'", span);
+  args.direction = direction ?? null;
+}
+
+/** Canonical labels make aliases compete for the same first value. */
+function bindArcLabel(
+  p: Parser,
+  args: ArcValues,
   name: string,
   expr: Expr,
 ): void {
-  if (!isArcArgumentName(name)) {
-    p.addError(`arc() does not accept argument '${name}'`, expr.span);
-    return;
-  }
-  if (name === 'direction') {
-    parseNamedArcDirection(p, state, name, expr);
-    return;
-  }
-  const canonicalName = canonicalArcArgName(name);
-  if (canonicalName && state.seenNames.has(canonicalName)) {
-    p.addError(`arc() got duplicate argument '${canonicalName}'`, expr.span);
-  } else if (canonicalName) {
-    state.seenNames.add(canonicalName);
-  }
-  state.args.push({ kind: 'expr', name, expr });
+  if (name === 'direction')
+    return setDirection(p, args, directionExpr(expr), expr.span);
+  const slot = canonicalArcArgName(name);
+  if (!slot) p.addError(`arc() does not accept argument '${name}'`, expr.span);
+  else if (args[slot])
+    p.addError(`arc() got duplicate argument '${slot}'`, expr.span);
+  else args[slot] = expr;
 }
 
-/** Validates one labeled direction value and detects a repeated direction slot. */
-function parseNamedArcDirection(
-  p: Parser,
-  state: ArcArgParserState,
-  name: string,
-  expr: Expr,
-): void {
-  if (state.sawDirection) {
-    p.addError("arc() got duplicate argument 'direction'", expr.span);
-  } else if (!directionExpr(expr)) {
-    p.addError("arc() direction must be 'cw' or 'ccw'", expr.span);
-  } else {
-    state.args.push({ kind: 'expr', name, expr });
+/** Tuple calls allow only one scalar radius. Scalar-only calls group coordinates in pairs. */
+function positionalPoints(args: ArcValues): Endpoints | null {
+  const { tuples, values } = args;
+  if (tuples.length) {
+    if (tuples.length > 2 || values.length > 1) return null;
+    if (tuples.length === 2)
+      return { start: tuples[0], end: tuples[1], radius: values[0] };
+    if (args.end && !args.start) return { start: tuples[0], radius: values[0] };
+    return { end: tuples[0], radius: values[0] };
   }
-  state.sawDirection = true;
+  return scalarPoints(values);
 }
 
-/** Normalizes mixed positional and named arc values into endpoint slots. */
-export function normalizeArcArgs(args: ArcArg[]): NormalizedArcArgs | null {
-  const values = collectArcValues(args);
-  const positionalValues = positionalPoints(values.positional, values.named);
-  if (!positionalValues) return null;
-  const start = tuplePoint(values.named.get('start')) ?? positionalValues.start;
-  const end = tuplePoint(values.named.get('end')) ?? positionalValues.end;
-  if (!end) return null;
-  return {
-    start,
-    end,
-    radius: values.named.get('radius') ?? positionalValues.radius,
-    direction: values.direction,
-  };
-}
-
-/** Separates named and positional arc values and resolves the direction option. */
-function collectArcValues(args: ArcArg[]): {
-  positional: Expr[];
-  named: Map<string, Expr>;
-  direction: 'cw' | 'ccw';
-} {
-  const positional: Expr[] = [];
-  const named = new Map<string, Expr>();
-  let direction: 'cw' | 'ccw' = 'ccw';
-  for (const arg of args)
-    collectOneArcValue(arg, positional, named, (value) => {
-      direction = value;
-    });
-  return { positional, named, direction };
-}
-
-/** Adds a single parsed arc value to its normalized slot. */
-function collectOneArcValue(
-  arg: ArcArg,
-  positional: Expr[],
-  named: Map<string, Expr>,
-  setDirection: (direction: 'cw' | 'ccw') => void,
-): void {
-  if (arg.kind === 'direction') {
-    setDirection(arg.direction);
-  } else if (arg.name === 'direction') {
-    const direction = directionExpr(arg.expr);
-    if (direction) setDirection(direction);
-  } else if (arg.name) {
-    const name = canonicalArcArgName(arg.name);
-    if (name && !named.has(name)) named.set(name, arg.expr);
-  } else {
-    positional.push(arg.expr);
+/** An odd final scalar supplies the radius after one or two coordinate pairs. */
+function scalarPoints(values: Expr[]): Endpoints | null {
+  switch (values.length) {
+    case 0:
+      return {};
+    case 2:
+    case 3:
+      return { end: [values[0], values[1]], radius: values[2] };
+    case 4:
+    case 5:
+      return {
+        start: [values[0], values[1]],
+        end: [values[2], values[3]],
+        radius: values[4],
+      };
+    default:
+      return null;
   }
 }
 
-type PositionalArcValues = {
-  start?: [Expr, Expr];
-  end?: [Expr, Expr];
-  radius?: Expr;
-};
-
-/** Assigns positional points by tuple shape and keeps radius in the final slot. */
-function positionalPoints(
-  args: Expr[],
-  named: Map<string, Expr>,
-): PositionalArcValues | null {
-  const tuples = args.filter(isPointExpr);
-  const values = args.filter((expr) => !isPointExpr(expr));
-  if (tuples.length > 2) return null;
-  if (tuples.length === 2) return arcFromTwoPointTuples(tuples, values);
-  if (tuples.length === 1)
-    return arcFromOnePointTuple(tuples[0], values, named);
-  return arcFromScalarValues(args.length, values);
-}
-
-/** Normalizes two tuple endpoints and an optional positional radius. */
-function arcFromTwoPointTuples(
-  tuples: Extract<Expr, { kind: 'tuple' }>[],
-  values: Expr[],
-): PositionalArcValues | null {
-  if (values.length > 1) return null;
-  return {
-    start: pointFromExpr(tuples[0]),
-    end: pointFromExpr(tuples[1]),
-    radius: values[0],
-  };
-}
-
-/** Normalizes one tuple endpoint with optional cursor or labeled endpoints. */
-function arcFromOnePointTuple(
-  tuple: Extract<Expr, { kind: 'tuple' }>,
-  values: Expr[],
-  named: Map<string, Expr>,
-): PositionalArcValues | null {
-  if (values.length > 1) return null;
-  const point = pointFromExpr(tuple);
-  if (named.has('start')) return { end: point, radius: values[0] };
-  if (named.has('end')) return { start: point, radius: values[0] };
-  return { end: point, radius: values[0] };
-}
-
-/** Normalizes scalar coordinates into one cursor endpoint or explicit point pair. */
-function arcFromScalarValues(
-  argumentCount: number,
-  values: Expr[],
-): PositionalArcValues | null {
-  if (values.length === 2 || values.length === 3)
-    return { end: [values[0], values[1]], radius: values[2] };
-  if (values.length === 4 || values.length === 5) {
-    return {
-      start: [values[0], values[1]],
-      end: [values[2], values[3]],
-      radius: values[4],
-    };
-  }
-  return argumentCount === 0 ? {} : null;
-}
-
-/** Checks whether the name belongs to the supported arc argument slots. */
-function isArcArgumentName(name: string): boolean {
-  return ['start', 'from', 'end', 'to', 'radius', 'r', 'direction'].includes(
-    name,
-  );
-}
-
-/** Maps argument aliases to the canonical endpoint/radius slots. */
 function canonicalArcArgName(name: string): 'start' | 'end' | 'radius' | null {
   if (name === 'start' || name === 'from') return 'start';
   if (name === 'end' || name === 'to') return 'end';
@@ -288,12 +173,10 @@ function canonicalArcArgName(name: string): 'start' | 'end' | 'radius' | null {
   return null;
 }
 
-/** Reads a named endpoint only when it uses the required tuple point form. */
 function tuplePoint(expr: Expr | undefined): [Expr, Expr] | undefined {
   return expr && isPointExpr(expr) ? pointFromExpr(expr) : undefined;
 }
 
-/** Reads a direction word supplied through `direction:`. */
 function directionExpr(expr: Expr): 'cw' | 'ccw' | undefined {
   if (expr.kind !== 'identifier') return undefined;
   if (expr.name === 'cw' || expr.name === 'clockwise') return 'cw';
@@ -301,32 +184,17 @@ function directionExpr(expr: Expr): 'cw' | 'ccw' | undefined {
   return undefined;
 }
 
-/**
- * Returns whether the input meets the `direction token` condition.
- */
-function isDirectionToken(token: Token, direction: 'cw' | 'ccw'): boolean {
-  if (token.kind === 'IDENT') return token.value === direction;
-  if (direction === 'cw') return token.kind === 'CLOCKWISE';
-  return token.kind === 'COUNTERCLOCKWISE';
+function bareDirection(token: Token): Direction | undefined {
+  if (token.kind === 'CLOCKWISE') return 'cw';
+  if (token.kind === 'COUNTERCLOCKWISE') return 'ccw';
+  if (token.kind === 'IDENT' && (token.value === 'cw' || token.value === 'ccw'))
+    return token.value;
 }
 
-/**
- * Returns whether the input meets the `any direction token` condition.
- */
-function isAnyDirectionToken(token: Token): boolean {
-  return isDirectionToken(token, 'cw') || isDirectionToken(token, 'ccw');
-}
-
-/**
- * Returns whether the input meets the `point expr` condition.
- */
 function isPointExpr(expr: Expr): expr is Extract<Expr, { kind: 'tuple' }> {
   return expr.kind === 'tuple';
 }
 
-/**
- * Creates point geometry from the supplied coordinates.
- */
 function pointFromExpr(expr: Extract<Expr, { kind: 'tuple' }>): [Expr, Expr] {
   return [expr.x, expr.y];
 }

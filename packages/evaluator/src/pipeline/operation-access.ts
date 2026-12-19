@@ -1,30 +1,14 @@
-/**
- * @author Aidan Boissonneault
- * @file operation-access.ts
- * @purpose Provides operation access behavior for the pipeline in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type { IROp, IRPlacement, ResolvedSelectionTarget } from '@bushscad/ir';
 import {
   staticOperationAccess,
   type OperationStaticAccess,
 } from './operation-access-metadata.js';
 
-/**
- * Type used for operation selection usage.
- */
 export type OperationSelectionUsage = Readonly<{
   target: ResolvedSelectionTarget;
   placement?: IRPlacement;
 }>;
 
-/**
- * Derives `OperationAccess` from `OperationStaticAccess & Readonly<{ semanticInputs: readonly
- * string[]; semanticOutputs: readonly string[]; schedulingInputs: readonly string[];
- * schedulingOutputs: readonly string[]; selections: readonly OperationSelectionUsage[]; }>` to
- * preserve its type relationship in the pipeline layer.
- */
 export type OperationAccess = OperationStaticAccess &
   Readonly<{
     semanticInputs: readonly string[];
@@ -47,6 +31,10 @@ const SEMANTIC_OBJECT_OUTPUTS = new Set<IROp['kind']>([
   'sweep_cut',
   'surfaceThicken',
   'solidPrimitive',
+  'patternLinear',
+  'patternRadial',
+  'mirror',
+  'transform',
 ]);
 const SEMANTIC_NAME_OUTPUTS = new Set<IROp['kind']>([
   'sketch',
@@ -66,11 +54,18 @@ const SEMANTIC_TARGET_OUTPUTS = new Set<IROp['kind']>([
   'defeature',
 ]);
 
-/** Classifies one evaluated IR operation for provenance and graph planning. */
+/** Editor links need the authored dependencies without a second graph walk for worker scheduling. */
+export function semanticAccess(op: IROp) {
+  return {
+    semanticInputs: semanticInputNames(op),
+    semanticOutputs: semanticOutputNames(op),
+    selections: selectionUsages(op),
+  };
+}
+
+/** Workers must wait for implicit inputs such as placement owners even when the editor has no named link to them. */
 export function operationAccess(op: IROp): OperationAccess {
-  const selections = selectionUsages(op);
-  const semanticInputs = semanticInputNames(op);
-  const semanticOutputs = semanticOutputNames(op);
+  const { semanticInputs, semanticOutputs, selections } = semanticAccess(op);
   return {
     ...staticOperationAccess(op.kind),
     semanticInputs,
@@ -89,65 +84,27 @@ export function operationAccess(op: IROp): OperationAccess {
   };
 }
 
-/**
- * Handles semantic output names in the pipeline flow.
- */
+/** Mutations keep the original owner's identity, while aligned instances acquire a new name. */
 function semanticOutputNames(op: IROp): string[] {
-  return (
-    objectOutputNames(op) ??
-    namedOutputNames(op) ??
-    targetOutputNames(op) ??
-    directOutputNames(op) ??
-    []
-  );
-}
-
-/** Resolves outputs stored in an operation's `objName` field. */
-function objectOutputNames(op: IROp): string[] | null {
-  const record = op as unknown as Record<string, unknown>;
-  if (
-    SEMANTIC_OBJECT_OUTPUTS.has(op.kind) &&
-    typeof record.objName === 'string'
-  )
-    return [record.objName];
-  return null;
-}
-
-/** Resolves outputs stored in an operation's ordinary `name` field. */
-function namedOutputNames(op: IROp): string[] | null {
-  const record = op as unknown as Record<string, unknown>;
-  if (SEMANTIC_NAME_OUTPUTS.has(op.kind) && typeof record.name === 'string')
-    return [record.name];
-  return null;
-}
-
-/** Resolves outputs represented by a selected target reference. */
-function targetOutputNames(op: IROp): string[] | null {
-  const record = op as unknown as Record<string, unknown>;
-  if (SEMANTIC_TARGET_OUTPUTS.has(op.kind) && typeof record.target === 'string')
-    return [rootName(record.target)];
-  return null;
-}
-
-/** Resolves outputs whose operation forms use a distinct field shape. */
-function directOutputNames(op: IROp): string[] | null {
   if (op.kind === 'alignShape') return [op.instanceName];
   if (op.kind === 'fuse') return [...op.targets];
-  if (
-    op.kind === 'patternLinear' ||
-    op.kind === 'patternRadial' ||
-    op.kind === 'mirror' ||
-    op.kind === 'transform'
-  )
-    return [op.objName];
-  return null;
+  const field = semanticOutputField(op.kind);
+  if (!field) return [];
+  const value: unknown = Reflect.get(op, field);
+  if (typeof value !== 'string') return [];
+  return [field === 'target' ? rootName(value) : value];
 }
 
-/**
- * Handles semantic input names in the pipeline flow.
- */
+/** Only named producers contribute a link. Other operations may happen to carry the same fields. */
+function semanticOutputField(kind: IROp['kind']) {
+  if (SEMANTIC_OBJECT_OUTPUTS.has(kind)) return 'objName';
+  if (SEMANTIC_NAME_OUTPUTS.has(kind)) return 'name';
+  if (SEMANTIC_TARGET_OUTPUTS.has(kind)) return 'target';
+  return undefined;
+}
+
+/** Input order contributes to stable effect IDs, including when an object reuses a sketch name. */
 function semanticInputNames(op: IROp): string[] {
-  const record = op as unknown as Record<string, unknown>;
   const names: string[] = [];
   for (const key of [
     'target',
@@ -159,12 +116,12 @@ function semanticInputNames(op: IROp): string[] {
     'baseName',
     'sourceRef',
   ]) {
-    const value = record[key];
+    const value: unknown = Reflect.get(op, key);
     if (typeof value === 'string' && value.length > 0)
       names.push(rootName(value));
   }
   for (const key of ['targets', 'sketchNames']) {
-    const value = record[key];
+    const value: unknown = Reflect.get(op, key);
     if (Array.isArray(value))
       names.push(
         ...value.filter((name): name is string => typeof name === 'string'),
@@ -175,20 +132,25 @@ function semanticInputNames(op: IROp): string[] {
   return unique(names);
 }
 
-/**
- * Handles additional input names in the pipeline flow.
- */
-function additionalInputNames(op: IROp): string[] {
-  return unique([
-    ...directAdditionalInputNames(op),
-    ...assertionAdditionalInputNames(op),
-    ...mirrorPlaneInputNames(op),
-    ...inlineToolInputNames(op),
-  ]);
+/** Scheduling also depends on references hidden inside queries, tools and support planes. */
+function additionalInputNames(op: IROp): readonly string[] {
+  switch (op.kind) {
+    case 'assert':
+      return assertInputNames(op.left, op.right);
+    case 'mirror':
+      return mirrorPlaneInputNames(op);
+    case 'solid_cut':
+      return op.tool.kind === 'operation'
+        ? operationAccess(op.tool.operation).schedulingInputs
+        : [];
+
+    default:
+      return directInputNames(op);
+  }
 }
 
-/** Resolves operation-specific named inputs outside assertion expressions. */
-function directAdditionalInputNames(op: IROp): string[] {
+/** These names enforce build order without adding links to editor selections. */
+function directInputNames(op: IROp): string[] {
   switch (op.kind) {
     case 'joint':
       return [rootName(op.sideA), rootName(op.sideB)];
@@ -208,37 +170,21 @@ function directAdditionalInputNames(op: IROp): string[] {
   }
 }
 
-/** Resolves geometry-query names embedded in an assertion operation. */
-function assertionAdditionalInputNames(op: IROp): string[] {
-  return op.kind === 'assert' ? assertInputNames(op.left, op.right) : [];
-}
-
-/** Resolves named references used to define a mirror plane. */
-function mirrorPlaneInputNames(op: IROp): string[] {
-  if (op.kind !== 'mirror') return [];
+function mirrorPlaneInputNames(
+  op: Extract<IROp, { kind: 'mirror' }>,
+): string[] {
   if (op.across.kind === 'named') return [rootName(op.across.name)];
   if (op.across.kind === 'faceRef') return [rootName(op.across.ref)];
   return [];
 }
 
-/** Resolves dependencies of an inline operation used as a solid-cut tool. */
-function inlineToolInputNames(op: IROp): string[] {
-  if (op.kind !== 'solid_cut' || op.tool.kind !== 'operation') return [];
-  return [...operationAccess(op.tool.operation).schedulingInputs];
-}
-
-/**
- * Handles assert input names in the pipeline flow.
- */
+/** A query in either branch of an assertion must wait for the bodies it measures. */
 function assertInputNames(
   ...expressions: readonly (
     Extract<IROp, { kind: 'assert' }>['left'] | undefined
   )[]
 ): string[] {
   const names: string[] = [];
-  /**
-   * Handles visit in the pipeline flow.
-   */
   const visit = (expression: (typeof expressions)[number]): void => {
     if (!expression) return;
     if (expression.kind === 'query') {
@@ -252,9 +198,7 @@ function assertInputNames(
   return names;
 }
 
-/**
- * Handles additional output names in the pipeline flow.
- */
+/** Scheduler-only names must remain available to later operations without creating editor entities. */
 function additionalOutputNames(op: IROp): string[] {
   if (op.kind === 'path' || op.kind === 'hardware_visual')
     return [op.kind === 'path' ? op.name : op.objName];
@@ -263,9 +207,7 @@ function additionalOutputNames(op: IROp): string[] {
   return [];
 }
 
-/**
- * Handles placement owner names in the pipeline flow.
- */
+/** Nested placements may lack selector metadata, so scheduling also needs raw face references. */
 function placementOwnerNames(op: IROp): string[] {
   const names: string[] = [];
   const seen = new Set<unknown>();
@@ -282,15 +224,10 @@ function placementOwnerNames(op: IROp): string[] {
   return unique(names);
 }
 
-/**
- * Handles selection usages in the pipeline flow.
- */
+/** Keep the closest placement so repeated references can be selected independently in the editor. */
 function selectionUsages(op: IROp): OperationSelectionUsage[] {
   const usages: OperationSelectionUsage[] = [];
   const seen = new Set<unknown>();
-  /**
-   * Handles visit in the pipeline flow.
-   */
   const visit = (value: unknown, placement?: IRPlacement): void => {
     if (!value || typeof value !== 'object' || seen.has(value)) return;
     seen.add(value);
@@ -305,9 +242,6 @@ function selectionUsages(op: IROp): OperationSelectionUsage[] {
   return usages;
 }
 
-/**
- * Returns whether the input meets the `placement` condition.
- */
 function isPlacement(value: object): value is IRPlacement {
   const placement = value as Partial<IRPlacement>;
   return (
@@ -316,9 +250,6 @@ function isPlacement(value: object): value is IRPlacement {
   );
 }
 
-/**
- * Returns whether the input meets the `selection target` condition.
- */
 function isSelectionTarget(value: object): value is ResolvedSelectionTarget {
   const target = value as Partial<ResolvedSelectionTarget>;
   return (
@@ -331,16 +262,11 @@ function isSelectionTarget(value: object): value is ResolvedSelectionTarget {
   );
 }
 
-/**
- * Handles root name in the pipeline flow.
- */
 function rootName(value: string): string {
-  return value.split('.')[0] ?? value;
+  const dot = value.indexOf('.');
+  return dot < 0 ? value : value.slice(0, dot);
 }
 
-/**
- * Removes duplicate values while preserving their first occurrence.
- */
 function unique(values: readonly string[]): string[] {
   return [...new Set(values.filter((value) => value.length > 0))];
 }

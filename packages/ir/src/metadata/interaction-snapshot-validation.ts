@@ -1,17 +1,6 @@
-/**
- * @author Aidan Boissonneault
- * @file interaction-snapshot-validation.ts
- * @purpose Provides interaction snapshot validation behavior for the metadata in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { InteractionSnapshot } from './interaction-provenance.js';
 
-/**
- * Reports transport/provenance defects that interaction consumers can recover from.
- * A damaged optional interaction snapshot must disable only the affected links;
- * it must never invalidate otherwise usable meshes or exported geometry.
- */
+/** A damaged interaction snapshot must not invalidate a usable mesh or export. */
 export function interactionSnapshotIssues(
   snapshot: InteractionSnapshot,
 ): string[] {
@@ -24,7 +13,7 @@ export function interactionSnapshotIssues(
   return [...new Set(issues)];
 }
 
-/** Rejects invalid selector cardinalities before hover allocates preview rows. */
+/** Invalid cardinalities could cause hover to allocate unbounded preview rows. */
 function checkSelectionCounts(
   snapshot: InteractionSnapshot,
   issues: string[],
@@ -47,66 +36,64 @@ function checkSelectionCounts(
   }
 }
 
-/** Rejects the physical-topology duplication that once inflated selector hover. */
+/** Placement selectors represent a single reference point, never physical edges or faces. */
 function checkPlacementRealization(
   snapshot: InteractionSnapshot,
   issues: string[],
 ): void {
-  for (const entity of snapshot.entities) {
-    if (!entity.placement) continue;
-    const { pointCount, hasNonPointTarget } = placementRealization(
-      snapshot,
-      entity.id,
-    );
+  const placements = placementCounts(snapshot);
+  for (const [id, { pointCount, hasNonPointTarget }] of placements) {
     if (hasNonPointTarget) {
-      issues.push(`placement selector ${entity.id} owns non-point topology`);
+      issues.push(`placement selector ${id} owns non-point topology`);
     }
     if (pointCount > 1) {
       issues.push(
-        `placement selector ${entity.id} has ${pointCount} reference points`,
+        `placement selector ${id} has ${pointCount} reference points`,
       );
     }
   }
 }
 
-/** Counts exact point targets separately from invalid physical topology. */
-function placementRealization(
-  snapshot: InteractionSnapshot,
-  entityId: string,
-): { pointCount: number; hasNonPointTarget: boolean } {
-  let pointCount = 0;
-  let hasNonPointTarget = false;
-  for (const mesh of snapshot.topology) {
-    hasNonPointTarget ||= meshHasNonPointTarget(mesh, entityId);
-    pointCount += mesh.corners.filter(
-      (point) =>
-        point.role === 'reference-point' &&
-        point.semanticTargetIds.includes(entityId),
-    ).length;
-    hasNonPointTarget ||= mesh.corners.some(
-      (point) =>
-        point.role !== 'reference-point' &&
-        point.semanticTargetIds.includes(entityId),
-    );
+/** Count each placement in one mesh pass even when several selectors share a point. */
+function placementCounts(snapshot: InteractionSnapshot) {
+  const placements = new Map<
+    string,
+    { pointCount: number; hasNonPointTarget: boolean; lastPoint: number }
+  >();
+  let ordinal = 0;
+  for (const entity of snapshot.entities) {
+    if (entity.placement) {
+      placements.set(entity.id, {
+        pointCount: 0,
+        hasNonPointTarget: false,
+        lastPoint: 0,
+      });
+    }
   }
-  return { pointCount, hasNonPointTarget };
+  if (!placements.size) return placements;
+  for (const mesh of snapshot.topology) {
+    for (const face of mesh.faces) record(face.semanticTargetIds, false);
+    for (const edge of mesh.edges) record(edge.semanticTargetIds, false);
+    for (const corner of mesh.corners)
+      record(corner.semanticTargetIds, corner.role === 'reference-point');
+  }
+  return placements;
+
+  // Repeated semantic IDs on one point still describe a single realization.
+  function record(ids: readonly string[], point: boolean) {
+    ordinal++;
+    for (const id of ids) {
+      const placement = placements.get(id);
+      if (!placement) continue;
+      if (!point) placement.hasNonPointTarget = true;
+      else if (placement.lastPoint !== ordinal) {
+        placement.lastPoint = ordinal;
+        placement.pointCount++;
+      }
+    }
+  }
 }
 
-/**
- * Builds the mesh data required by the current operation.
- */
-function meshHasNonPointTarget(
-  mesh: InteractionSnapshot['topology'][number],
-  entityId: string,
-): boolean {
-  return [...mesh.faces, ...mesh.edges].some((target) =>
-    target.semanticTargetIds.includes(entityId),
-  );
-}
-
-/**
- * Collects entity ids from the supplied values.
- */
 function collectEntityIds(
   snapshot: InteractionSnapshot,
   issues: string[],
@@ -120,9 +107,7 @@ function collectEntityIds(
   return entityIds;
 }
 
-/**
- * Handles check references in the metadata flow.
- */
+/** An intact reference group can still contain a broken member link. */
 function checkReferences(
   snapshot: InteractionSnapshot,
   entityIds: ReadonlySet<string>,
@@ -146,9 +131,7 @@ function checkReferences(
   }
 }
 
-/**
- * Handles check topology in the metadata flow.
- */
+/** Viewport picking needs both a valid mesh owner and valid per-target geometry. */
 function checkTopology(
   snapshot: InteractionSnapshot,
   entityIds: ReadonlySet<string>,
@@ -169,72 +152,61 @@ function checkTopology(
   }
 }
 
-/**
- * Handles check faces in the metadata flow.
- */
+/** Empty or negative ranges cannot identify a selectable triangle. */
 function checkFaces(
   faces: InteractionSnapshot['topology'][number]['faces'],
   entityIds: ReadonlySet<string>,
   issues: string[],
 ): void {
   for (const face of faces) {
-    checkEntityIds(
-      issues,
-      entityIds,
-      [face.ownerEntityId, ...face.semanticTargetIds],
-      `face ${face.id}`,
-    );
+    checkTarget(issues, entityIds, face, `face ${face.id}`);
     if (face.triangleStart < 0 || face.triangleCount <= 0) {
       issues.push(`face ${face.id} has an invalid triangle range`);
     }
   }
 }
 
-/**
- * Handles check edges in the metadata flow.
- */
+/** A polyline needs at least two complete XYZ triples. */
 function checkEdges(
   edges: InteractionSnapshot['topology'][number]['edges'],
   entityIds: ReadonlySet<string>,
   issues: string[],
 ): void {
   for (const edge of edges) {
-    checkEntityIds(
-      issues,
-      entityIds,
-      [edge.ownerEntityId, ...edge.semanticTargetIds],
-      `edge ${edge.id}`,
-    );
+    checkTarget(issues, entityIds, edge, `edge ${edge.id}`);
     if (edge.points.length < 6 || edge.points.length % 3 !== 0) {
       issues.push(`edge ${edge.id} has an invalid point buffer`);
     }
   }
 }
 
-/**
- * Handles check corners in the metadata flow.
- */
+/** Nonfinite coordinates would corrupt viewport projection. */
 function checkCorners(
   corners: InteractionSnapshot['topology'][number]['corners'],
   entityIds: ReadonlySet<string>,
   issues: string[],
 ): void {
   for (const corner of corners) {
-    checkEntityIds(
-      issues,
-      entityIds,
-      [corner.ownerEntityId, ...corner.semanticTargetIds],
-      `corner ${corner.id}`,
-    );
+    checkTarget(issues, entityIds, corner, `corner ${corner.id}`);
     if (!corner.point.every(Number.isFinite)) {
       issues.push(`corner ${corner.id} has invalid coordinates`);
     }
   }
 }
 
-/**
- * Handles check entity ids in the metadata flow.
- */
+/** Owner defects precede semantic-link defects in transport diagnostics. */
+function checkTarget(
+  issues: string[],
+  known: ReadonlySet<string>,
+  target: { ownerEntityId: string; semanticTargetIds: readonly string[] },
+  owner: string,
+): void {
+  if (!known.has(target.ownerEntityId)) {
+    issues.push(`${owner} references missing entity ${target.ownerEntityId}`);
+  }
+  checkEntityIds(issues, known, target.semanticTargetIds, owner);
+}
+
 function checkEntityIds(
   issues: string[],
   known: ReadonlySet<string>,

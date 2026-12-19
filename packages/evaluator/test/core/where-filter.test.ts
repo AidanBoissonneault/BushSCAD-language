@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file where-filter.test.ts
- * @purpose Tests where filter behavior in the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type { IRCut } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { evalOk, opsOfKind } from './test-support.js';

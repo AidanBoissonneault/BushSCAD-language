@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file unit-expressions.test.ts
- * @purpose Tests unit expressions behavior in the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type { IRSketch } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { evalOk } from './test-support.js';

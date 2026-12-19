@@ -1,14 +1,6 @@
-﻿/**
- * Evaluates a for-loop body for each iterator binding.
- */
-import type {
-  ComponentBody,
-  ForStatement,
-  IROp,
-  SourceSpan,
-} from '@bushscad/ir';
+import type { ComponentBody, ForStatement } from '@bushscad/ir';
 import {
-  captureScalarCacheContext,
+  annotateCacheContext,
   childCtx,
   fresh,
 } from '../../core/eval-context.js';
@@ -27,12 +19,7 @@ import {
   type WithinPlan,
 } from '../eval-within.js';
 import type { BodyStatementsEvaluator } from '../body-statements-evaluator.js';
-/**
- * Evaluates a for loop body for each iterator binding.
- *
- * The loop creates fresh local names for body-owned declarations while sharing
- * placement/ref maps with the parent context so generated references survive.
- */
+/** Ordinary loops can stream bindings. Only within loops need all iterations to plan spacing. */
 export function evalForBodyControlFlow(
   stmt: ForStatement,
   ctx: EvalCtx,
@@ -74,7 +61,7 @@ export function evalForBodyControlFlow(
   }
 }
 
-/** Evaluates one iteration and preserves its conditional breakpoint bindings. */
+/** Bind breakpoints before the iteration scope disappears, including operations deferred until later. */
 function evaluateLoopIterationBody(
   body: ComponentBody,
   parentCtx: EvalCtx,
@@ -89,9 +76,7 @@ function evaluateLoopIterationBody(
   annotateCacheContext(deferred, deferredStart, iterCtx);
 }
 
-/**
- * Resolves for within plan using the statements rules.
- */
+/** Grid dimensions and fixed offsets must be known before the first placement. */
 function resolveForWithinPlan(
   stmt: ForStatement,
   ctx: EvalCtx,
@@ -101,9 +86,6 @@ function resolveForWithinPlan(
   const occurrences = collectAutoOccurrences(stmt.body);
   const isGrid = stmt.iterator.kind === 'grid';
   const { cols, rows } = iteratorGridSize(stmt, ctx);
-  /**
-   * Handles measure fixed in the statements flow.
-   */
   const measureFixed = (occ: AutoOccurrence): number =>
     measureFixedOccurrence(occ, ctx, iterations, { isGrid, cols, rows });
 
@@ -117,9 +99,7 @@ function resolveForWithinPlan(
   );
 }
 
-/**
- * Handles measure fixed occurrence in the statements flow.
- */
+/** Only positive signed offsets consume space, and each may depend on the current binding. */
 function measureFixedOccurrence(
   occ: AutoOccurrence,
   ctx: EvalCtx,
@@ -142,9 +122,7 @@ function measureFixedOccurrence(
   return total;
 }
 
-/**
- * Handles occurrence measure indexes in the statements flow.
- */
+/** Grid spacing counts each axis once, even when its coordinates repeat on other rows. */
 function occurrenceMeasureIndexes(
   occ: AutoOccurrence,
   iterationCount: number,
@@ -156,9 +134,7 @@ function occurrenceMeasureIndexes(
   return Array.from({ length: grid.cols }, (_, c) => c);
 }
 
-/**
- * Determines whether eval loop body is required.
- */
+/** Filters may have their own bindings and must not change the enclosing values. */
 function shouldEvalLoopBody(
   stmt: ForStatement,
   ctx: EvalCtx,
@@ -171,56 +147,19 @@ function shouldEvalLoopBody(
   return evalBool(stmt.where, filterCtx);
 }
 
-/**
- * Handles loop iteration context in the statements flow.
- */
+/** Distinct IR names keep successive iterations from replacing earlier objects. */
 function loopIterationContext(
   ctx: EvalCtx,
   localNames: readonly string[],
   bindings: Map<string, EvalValue>,
 ): EvalCtx {
-  const iterCtx: EvalCtx = {
-    ...childCtx(ctx),
-    plantAnchors: ctx.plantAnchors,
-    refBases: ctx.refBases,
-  };
+  const iterCtx = childCtx(ctx, 'iteration');
   for (const name of localNames) iterCtx.names.set(name, fresh(ctx, name));
   bindings.forEach((v, k) => iterCtx.values.set(k, v));
   return iterCtx;
 }
 
-/** Adds loop bindings only to operations explicitly named by a conditional breakpoint. */
-function annotateCacheContext(
-  operations: IROp[],
-  startIndex: number,
-  iterCtx: EvalCtx,
-): void {
-  if (iterCtx.cacheContextSpans.size === 0) return;
-  for (let index = startIndex; index < operations.length; index++) {
-    const operation = operations[index];
-    if (
-      !operation ||
-      operation.cacheContext ||
-      !hasConditionalBreakpoint(iterCtx, operation.span)
-    )
-      continue;
-    const cacheContext = captureScalarCacheContext(iterCtx.values);
-    if (Object.keys(cacheContext).length === 0) continue;
-    operations[index] = {
-      ...operation,
-      cacheContext,
-    };
-  }
-}
-
-/** Checks whether an operation source span needs loop values for a breakpoint condition. */
-function hasConditionalBreakpoint(ctx: EvalCtx, span: SourceSpan): boolean {
-  return ctx.cacheContextSpans.has(`${span.file}\0${span.line}`);
-}
-
-/**
- * Applies within plan to the supplied state or geometry.
- */
+/** Grid rows and columns advance independently, unlike a one-dimensional range. */
 function applyWithinPlan(
   iterCtx: EvalCtx,
   plan: WithinPlan | null,

@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-top-level.ts
- * @purpose Parses top level for the statements in parser package.
- * @last-edited October 6, 2026
- */
-
 import type {
   ImportDecl,
   ExportDecl,
@@ -26,20 +19,17 @@ import {
 } from './parse-declarations.js';
 import { parseSketch } from '../sketch/parse-sketch.js';
 import { parseSurfaceDecl } from '../geometry/parse-surface.js';
-import { parseObj } from '../objects/parse-object-ops.js';
-import { parseAxisRef } from '../references/parse-axis-ref.js';
 import {
-  parseObjectOperation,
-  parseWrapSuffix,
+  parseObj,
+  parseObjectOperationWithSuffix,
 } from '../objects/parse-object-ops.js';
-import { parseFn } from './fn/parse-fn.js';
+import { parseAxisRef } from '../references/parse-axis-ref.js';
+
+import { parseFn } from './parse-functions.js';
 import { parseObjectTargetName } from '../expressions/parse-names.js';
 
-/**
- * Parses base unit from the supplied source into the statements representation.
- */
 export function parseBaseUnit(p: Parser): Program['baseUnit'] {
-  p.advance(); // BASE_UNIT
+  p.advance();
   p.expect('ASSIGN');
   const t = p.advance();
   p.requireSemi();
@@ -50,11 +40,8 @@ export function parseBaseUnit(p: Parser): Program['baseUnit'] {
   return 'mm';
 }
 
-/**
- * Parses workplane from the supplied source into the statements representation.
- */
 export function parseWorkplane(p: Parser): Program['workplane'] {
-  p.advance(); // WORKPLANE
+  p.advance();
   p.expect('ASSIGN');
   const t = p.advance();
   p.requireSemi();
@@ -64,67 +51,37 @@ export function parseWorkplane(p: Parser): Program['workplane'] {
   return 'XY';
 }
 
-/**
- * Parses import from the supplied source into the statements representation.
- */
+/** Keep empty named imports distinct from side-effect imports for module resolution. */
 export function parseImport(p: Parser): ImportDecl {
   const start = p.peek().span;
-  p.advance(); // IMPORT
+  p.advance();
 
+  let names: ImportDecl['names'] = null;
+  let namespace: string | null = null;
   if (p.eat('STAR')) {
     p.expect('AS');
-    const ns = p.expect('IDENT').value;
+    namespace = p.expect('IDENT').value;
     p.expect('FROM');
-    const path = p.expect('STRING').value;
-    p.requireSemi();
-    return {
-      kind: 'import',
-      path,
-      names: null,
-      namespace: ns,
-      span: p.spanFrom(start),
-    };
-  }
-
-  if (p.check('LBRACE')) {
-    p.advance();
-    const names: ImportDecl['names'] = [];
+  } else if (p.eat('LBRACE')) {
+    names = [];
     while (!p.check('RBRACE', 'EOF')) {
       const name = p.expect('IDENT').value;
       const alias = p.eat('AS') ? p.expect('IDENT').value : null;
-      names!.push({ name, alias });
+      names.push({ name, alias });
       p.eat('COMMA');
     }
     p.expect('RBRACE');
     p.expect('FROM');
-    const path = p.expect('STRING').value;
-    p.requireSemi();
-    return {
-      kind: 'import',
-      path,
-      names,
-      namespace: null,
-      span: p.spanFrom(start),
-    };
   }
-
   const path = p.expect('STRING').value;
   p.requireSemi();
-  return {
-    kind: 'import',
-    path,
-    names: null,
-    namespace: null,
-    span: p.spanFrom(start),
-  };
+  return { kind: 'import', path, names, namespace, span: p.spanFrom(start) };
 }
 
-/**
- * Parses export from the supplied source into the statements representation.
- */
+/** Limit exports to declaration forms the module resolver can bind. */
 export function parseExport(p: Parser): ExportDecl {
   const start = p.peek().span;
-  p.advance(); // EXPORT
+  p.advance();
 
   let statement: TopLevelStatement;
   if (p.check('VAR')) statement = parseVar(p);
@@ -141,12 +98,9 @@ export function parseExport(p: Parser): ExportDecl {
   return { kind: 'export', statement, span: p.spanFrom(start) };
 }
 
-/**
- * Parses rotate from the supplied source into the statements representation.
- */
 export function parseRotate(p: Parser): RotateStatement {
   const start = p.peek().span;
-  p.advance(); // ROTATE
+  p.advance();
   const target = parseObjectTargetName(p);
   const angle = p.parseExpr();
   p.expect('AROUND');
@@ -155,12 +109,10 @@ export function parseRotate(p: Parser): RotateStatement {
   return { kind: 'rotate', target, angle, around, span: p.spanFrom(start) };
 }
 
-/**
- * Parses part from the supplied source into the statements representation.
- */
+/** Recover the body after a legacy equals sign so diagnostics inside the part survive. */
 export function parsePart(p: Parser): PartDecl {
   const start = p.peek().span;
-  p.advance(); // PART
+  p.advance();
   const nameToken = p.expect('IDENT');
   const name = nameToken.value;
   if (p.eat('ASSIGN')) {
@@ -180,11 +132,6 @@ export function parsePart(p: Parser): PartDecl {
   };
 }
 
-/**
- * Parses a block-bodied ref declaration after the opening position is known.
- * New syntax accepts `ref name { ... }` while the removed `ref name = { ... }`
- * form is still recovered for diagnostics. Both paths must build identical AST.
- */
 function parseRefPartBlock(
   p: Parser,
   start: ASTSourceSpan,
@@ -205,17 +152,15 @@ function parseRefPartBlock(
   return result;
 }
 
-/**
- * Parses ref from the supplied source into the statements representation.
- */
+/** Only block references support inheritance. One-line references share object operation syntax. */
 export function parseRef(p: Parser): RefPartDecl | RefObjDecl {
   const start = p.peek().span;
-  p.advance(); // REF
+  p.advance();
   const nameToken = p.expect('IDENT');
   const name = nameToken.value;
   let extendsBase: string | undefined;
   if (p.peek().kind === 'IDENT' && p.peek().value === 'extends') {
-    p.advance(); // extends
+    p.advance();
     extendsBase = p.expect('IDENT').value;
   }
   if (p.check('LBRACE')) {
@@ -231,36 +176,26 @@ export function parseRef(p: Parser): RefPartDecl | RefObjDecl {
     return parseRefPartBlock(p, start, name, nameToken.span, extendsBase);
   }
 
-  {
-    if (extendsBase !== undefined) {
-      p.fail(`ref extends declarations require a block body`, p.peek().span);
-    }
-    const operation = parseObjectOperation(p);
-    if (operation.kind === 'extrude' || operation.kind === 'cut') {
-      const suffixWrap = parseWrapSuffix(p);
-      operation.wrap = operation.wrap || suffixWrap;
-    }
-    p.requireSemi();
-    return {
-      kind: 'refObj',
-      name,
-      nameSpan: nameToken.span,
-      operation,
-      span: p.spanFrom(start),
-    };
+  if (extendsBase !== undefined) {
+    p.fail(`ref extends declarations require a block body`, p.peek().span);
   }
+  const operation = parseObjectOperationWithSuffix(p);
+  p.requireSemi();
+  return {
+    kind: 'refObj',
+    name,
+    nameSpan: nameToken.span,
+    operation,
+    span: p.spanFrom(start),
+  };
 }
 
-/**
- * Parses use declaration from the supplied source into the statements representation.
- */
 export function parseUseDecl(p: Parser): UseDecl {
   const start = p.peek().span;
-  p.advance(); // USE
-  // Collect dotted path: std.hardware.metric
+  p.advance();
   let library = p.expect('IDENT').value;
   while (p.peek().kind === 'DOT' && p.peek(1).kind === 'IDENT') {
-    p.advance(); // DOT
+    p.advance();
     library += '.' + p.advance().value;
   }
   p.requireSemi();

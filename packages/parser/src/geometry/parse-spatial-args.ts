@@ -1,17 +1,7 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-spatial-args.ts
- * @purpose Parses spatial args for the geometry in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { Expr, FaceRef, PosRef } from '@bushscad/ir';
 import type { Parser } from '../core/parser.js';
 import { parseOrderedExprArgs } from '../expressions/parse-ordered-args.js';
 
-/**
- * Spatial args, including x, y, radius, angle, and offset.
- */
 type SpatialArgs = {
   x?: Expr;
   y?: Expr;
@@ -22,27 +12,10 @@ type SpatialArgs = {
   wrap?: boolean;
 };
 
-/**
- * Parses arguments attached to an `@` spatial reference.
- * Spatial references support both planar offsets and polar offsets. Keeping
- * that overload decision here lets `parse-refs` stay focused on reference
- * chains while this module owns value-slot interpretation.
- */
-export function parseSpatialArgs(
-  p: Parser,
-  segmentName: string,
-  face: FaceRef,
-): SpatialArgs {
+/** Center and planar anchors share local offsets. Only curved surfaces interpret the first value as an angle. */
+export function parseSpatialArgs(p: Parser, segmentName: string): SpatialArgs {
   if (segmentName === 'curved') return parseCurvedArgs(p);
-  if (p.check('WRAP')) return parseWrapOnlyArgs(p);
-  if (isCenterRef(face)) return parseCenterSpatialArgs(p);
-  return parsePlanarSpatialArgs(p);
-}
-
-/**
- * Parses planar spatial args from the supplied source into the geometry representation.
- */
-function parsePlanarSpatialArgs(p: Parser): SpatialArgs {
+  if (p.eat('WRAP')) return { wrap: true };
   const args = parseOrderedExprArgs(p, 'spatial reference', [
     { name: 'x' },
     { name: 'y' },
@@ -54,31 +27,7 @@ function parsePlanarSpatialArgs(p: Parser): SpatialArgs {
   return promoteDegreeMarkedPolarPair(args);
 }
 
-/**
- * Parses center-anchor offsets, where two bare values are local x/y offsets.
- * The unified reference model treats every callable spatial reference as a
- * local offset. A second positional value with a degree unit selects polar
- * radius/angle input without making `.center(...)` a special case.
- */
-function parseCenterSpatialArgs(p: Parser): SpatialArgs {
-  const args = parseOrderedExprArgs(p, 'spatial reference', [
-    { name: 'x' },
-    { name: 'y' },
-    { name: 'radius' },
-    { name: 'angle' },
-    { name: 'offset' },
-    { name: 'surfaceAngle' },
-  ]);
-  return promoteDegreeMarkedPolarPair(args);
-}
-
-/**
- * Interprets an unlabeled length + degree pair as radius and angle.
- *
- * Why: a degree unit disambiguates polar input from the established two-value
- * Cartesian form, so callers can omit `radius:` and `angle:` without changing
- * the meaning of ordinary `x, y` pairs.
- */
+/** A degree suffix disambiguates a polar pair without changing ordinary Cartesian pairs. */
 function promoteDegreeMarkedPolarPair(args: SpatialArgs): SpatialArgs {
   if (
     args.x === undefined ||
@@ -100,19 +49,7 @@ function promoteDegreeMarkedPolarPair(args: SpatialArgs): SpatialArgs {
   };
 }
 
-/**
- * Parses wrap only args from the supplied source into the geometry representation.
- */
-function parseWrapOnlyArgs(p: Parser): SpatialArgs {
-  p.expect('WRAP');
-  return { wrap: true };
-}
-
-/**
- * Parses cylindrical face placement arguments like `curved(45deg, wrap)`.
- * Curved placements use their positional value as a surface angle, unlike
- * planar spatial calls where the first two positional values are x/y offsets.
- */
+/** Keep wrap independent of the angle so either argument may come first. */
 function parseCurvedArgs(p: Parser): SpatialArgs {
   const args: SpatialArgs = {};
   while (!p.check('RPAREN', 'EOF')) {
@@ -137,9 +74,6 @@ function parseCurvedArgs(p: Parser): SpatialArgs {
   return args;
 }
 
-/**
- * Parses curved named arg from the supplied source into the geometry representation.
- */
 function parseCurvedNamedArg(p: Parser, args: SpatialArgs): void {
   const name = p.advance();
   p.expect('COLON');
@@ -154,12 +88,7 @@ function parseCurvedNamedArg(p: Parser, args: SpatialArgs): void {
   p.parseExpr();
 }
 
-/**
- * Lowers parsed spatial arguments into the existing placement AST shapes.
- * Evaluator placement logic already understands `FaceRef` plus `PosRef`; this
- * keeps the new overload behavior parser-local and behavior preserving after
- * the AST is produced.
- */
+/** Surface angle and wrap belong to the face. Only a local displacement requires a position node. */
 export function spatialArgsToRef(
   face: FaceRef,
   args: SpatialArgs,
@@ -184,14 +113,4 @@ export function spatialArgsToRef(
     offset: args.offset,
     span,
   };
-}
-
-/**
- * Returns whether the input meets the `center ref` condition.
- */
-function isCenterRef(face: FaceRef): boolean {
-  const last = face.chain.at(-1);
-  if (last?.kind === 'name' && last.value === 'center') return true;
-  const first = face.chain[0];
-  return first?.kind === 'name' && first.value.endsWith('_center');
 }

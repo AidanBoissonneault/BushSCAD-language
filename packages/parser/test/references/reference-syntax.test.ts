@@ -1,12 +1,6 @@
-/**
- * @author Aidan Boissonneault
- * @file reference-syntax.test.ts
- * @purpose Tests reference syntax behavior in the references in parser package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
-import { parse } from '../../src/core/parser.js';
+import { parseOk, parseErrors } from '../fixtures/parse.js';
+import { faceChain } from '../fixtures/face-ref-format.js';
 import type {
   ChamferDetail,
   FaceRef,
@@ -14,53 +8,8 @@ import type {
   PartDecl,
   PosRef,
   Program,
-  RepeatableFaceRef,
 } from '@bushscad/ir';
 
-/**
- * Parses ok from the supplied source into the references representation.
- */
-function parseOk(source: string): Program {
-  const result = parse(source, 'reference-syntax.test.bscd');
-  expect(
-    result.errors,
-    `parse errors: ${result.errors.map((error) => error.message).join(', ')}`,
-  ).toHaveLength(0);
-  return result.ast;
-}
-
-/**
- * Parses errors from the supplied source into the references representation.
- */
-function parseErrors(source: string): string[] {
-  return parse(source, 'reference-syntax.test.bscd').errors.map(
-    (error) => error.message,
-  );
-}
-
-/**
- * Resolves the face data required by the current selector.
- */
-function faceChain(ref: FaceRef | RepeatableFaceRef): string {
-  if (ref.kind === 'faceRefList') return '<list>';
-  return ref.chain
-    .map((segment) =>
-      segment.kind === 'call'
-        ? `${segment.name}(${segment.arg})`
-        : segment.kind === 'edgeIntersection'
-          ? `(${segment.edges.join(',')})${segment.index === undefined ? '' : `[${segment.index}]`}`
-          : segment.kind === 'group'
-            ? `[${segment.options.join(',')}]`
-            : segment.kind === 'wildcard'
-              ? '*'
-              : segment.value,
-    )
-    .join('.');
-}
-
-/**
- * Returns the first part that matches the requested condition.
- */
 function firstPart(ast: Program): PartDecl {
   return ast.statements.find((stmt): stmt is PartDecl => stmt.kind === 'part')!;
 }

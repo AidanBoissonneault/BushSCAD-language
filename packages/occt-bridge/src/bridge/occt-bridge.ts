@@ -27,6 +27,11 @@ import type {
 } from './bridge-types.js';
 import type { OcctBuildOptions } from './occt-bridge-base.js';
 
+import type {
+  SolidComparison,
+  PreparedComparisonRevision,
+} from '../operations/compare-solids.js';
+
 export class OcctBridge {
   private readonly implementation: OcctBridgeImplementation;
 
@@ -56,6 +61,30 @@ export class OcctBridge {
     options: OcctBuildOptions = {},
   ): BuildResult {
     return this.implementation.build(program, assets, drawingProgram, options);
+  }
+
+  /** Compares final native solids before tessellating the three volume categories. */
+  compare(
+    base: { program: IRProgram; assets: CompileAssets } | null,
+    target: { program: IRProgram; assets: CompileAssets },
+  ): SolidComparison {
+    return this.implementation.compare(base, target);
+  }
+
+  /** Produces lossless final-shape artifacts for bounded, disk-backed revision reuse. */
+  prepareComparison(input: {
+    program: IRProgram;
+    assets: CompileAssets;
+  }): PreparedComparisonRevision {
+    return this.implementation.prepareComparison(input);
+  }
+
+  /** Compares cached artifacts using this runtime's native booleans and tessellator. */
+  comparePrepared(
+    base: PreparedComparisonRevision | null,
+    target: PreparedComparisonRevision,
+  ): SolidComparison {
+    return this.implementation.comparePrepared(base, target);
   }
 
   /** Builds one self-contained positive component and returns native BRep. */

@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file m18-anchors-and-rotate.test.ts
- * @purpose Tests m18 anchors and rotate behavior in the core in resolver package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { resolveErrors, resolveOk } from './test-support.js';
 

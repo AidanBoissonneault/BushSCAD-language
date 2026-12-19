@@ -1,18 +1,9 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-sketch-origin.ts
- * @purpose Parses sketch origin for the sketch in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { Expr, SketchOrigin } from '@bushscad/ir';
 import type { Parser } from '../core/parser.js';
 
 export const SKETCH_ORIGINS = ['center', 'corner'] as const;
 
-/**
- * Parses origin expr from the supplied source into the sketch representation.
- */
+/** Both quoted and bare origins must resolve to the same two values. */
 export function parseOriginExpr(
   p: Parser,
   callName: string,
@@ -30,9 +21,6 @@ export function parseOriginExpr(
   return undefined;
 }
 
-/**
- * Returns whether the input meets the `bare origin token` condition.
- */
 export function isBareOriginToken(p: Parser): boolean {
   return (
     p.peek().kind === 'IDENT' &&
@@ -40,9 +28,6 @@ export function isBareOriginToken(p: Parser): boolean {
   );
 }
 
-/**
- * Parses bare origin from the supplied source into the sketch representation.
- */
 export function parseBareOrigin(p: Parser): SketchOrigin {
   return p.advance().value as SketchOrigin;
 }

@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file conicIntersections.ts
- * @purpose Provides conic intersections behavior for the geometry in IR package.
- * @last-edited October 6, 2026
- */
-
 import type {
   IRArcSegment,
   IREllipseSegment,
@@ -19,9 +12,6 @@ import {
 } from './ellipseGeometry.js';
 import { realPolynomialRoots } from './polynomialRealRoots.js';
 
-/**
- * Conic intersection, including point, first parameter, second parameter, and tangent.
- */
 export type ConicIntersection = {
   point: [number, number];
   firstParameter: number;
@@ -29,45 +19,44 @@ export type ConicIntersection = {
   tangent: boolean;
 };
 
-/**
- * Result of conic intersection accepts { relation: 'discrete'; intersections: ConicInters and {
- * relation: 'coincident'; intersections: [] }.
- */
 export type ConicIntersectionResult =
   | { relation: 'discrete'; intersections: ConicIntersection[] }
   | { relation: 'coincident'; intersections: [] };
 
-/** Intersects an exact ellipse interval with a line, circle arc, or ellipse. */
+/** Keep the ellipse parameter first so callers can associate hits with the original segments. */
 export function intersectEllipseSegment(
   ellipse: IREllipseSegment,
   other: IRProfileSegment,
 ): ConicIntersectionResult {
-  if (other.kind === 'line') return intersectLineEllipse(other, ellipse, true);
-  const otherEllipse = other.kind === 'ellipse' ? other : ellipseFromArc(other);
-  const result = intersectEllipses(ellipse, otherEllipse);
+  if (other.kind === 'line') return intersectLineEllipse(other, ellipse);
+  if (other.kind === 'ellipse') return intersectEllipses(ellipse, other);
+
+  const circle = ellipseFromArc(other);
+  const result = intersectEllipses(ellipse, circle);
   if (result.relation === 'coincident') return result;
-  return {
-    relation: 'discrete',
-    intersections: result.intersections
-      .filter(
-        (hit) =>
-          other.kind !== 'arc' || arcParameter(other, hit.point) !== null,
-      )
-      .map((hit) =>
-        other.kind !== 'arc'
-          ? hit
-          : { ...hit, secondParameter: arcParameter(other, hit.point)! },
-      ),
-  };
+
+  // Deduplicate full-circle hits before trimming so the seam keeps its original priority.
+  const [x, y] = circle.center;
+  circle.startAngle = Math.atan2(other.from[1] - y, other.from[0] - x);
+  circle.endAngle = Math.atan2(other.to[1] - y, other.to[0] - x);
+  circle.clockwise = other.clockwise;
+  circle.full = false;
+  const intersections: ConicIntersection[] = [];
+  for (const hit of result.intersections) {
+    const secondParameter = ellipseSegmentParameter(
+      circle,
+      ellipseAngle(circle, hit.point),
+    );
+    if (secondParameter !== null)
+      intersections.push({ ...hit, secondParameter });
+  }
+  return { relation: 'discrete', intersections };
 }
 
-/**
- * Handles intersect line ellipse in the geometry flow.
- */
+/** A root must lie on both the finite line and the authored ellipse interval. */
 function intersectLineEllipse(
   line: IRLineSegment,
   ellipse: IREllipseSegment,
-  ellipseFirst: boolean,
 ): ConicIntersectionResult {
   const dx = line.to[0] - line.from[0];
   const dy = line.to[1] - line.from[1];
@@ -93,8 +82,8 @@ function intersectLineEllipse(
     if (ellipseParameter === null) return [];
     const hit = {
       point,
-      firstParameter: ellipseFirst ? ellipseParameter : lineParameter,
-      secondParameter: ellipseFirst ? lineParameter : ellipseParameter,
+      firstParameter: ellipseParameter,
+      secondParameter: lineParameter,
       tangent: roots.length === 1,
     };
     return [hit];
@@ -102,9 +91,7 @@ function intersectLineEllipse(
   return { relation: 'discrete', intersections: deduplicate(intersections) };
 }
 
-/**
- * Handles intersect ellipses in the geometry flow.
- */
+/** The half-angle substitution reduces the intersection to a quartic, but omits the point at pi. */
 function intersectEllipses(
   first: IREllipseSegment,
   second: IREllipseSegment,
@@ -161,9 +148,7 @@ function intersectEllipses(
   return { relation: 'discrete', intersections: deduplicate(intersections) };
 }
 
-/**
- * Creates ellipse geometry from its center and radii.
- */
+/** Solve against the supporting circle before limiting hits to the directed arc. */
 function ellipseFromArc(arc: IRArcSegment): IREllipseSegment {
   const center = profileArcCenter(arc);
   return {
@@ -181,28 +166,6 @@ function ellipseFromArc(arc: IRArcSegment): IREllipseSegment {
   };
 }
 
-/**
- * Creates an arc from its center, radius, and angular limits.
- */
-function arcParameter(
-  arc: IRArcSegment,
-  point: [number, number],
-): number | null {
-  const center = profileArcCenter(arc);
-  const circle = ellipseFromArc(arc);
-  circle.startAngle = Math.atan2(
-    arc.from[1] - center[1],
-    arc.from[0] - center[0],
-  );
-  circle.endAngle = Math.atan2(arc.to[1] - center[1], arc.to[0] - center[0]);
-  circle.clockwise = arc.clockwise;
-  circle.full = false;
-  return ellipseSegmentParameter(circle, ellipseAngle(circle, point));
-}
-
-/**
- * Creates ellipse geometry from its center and radii.
- */
 function ellipseAngle(
   ellipse: IREllipseSegment,
   point: readonly [number, number],
@@ -213,9 +176,6 @@ function ellipseAngle(
   );
 }
 
-/**
- * Handles conic value in the geometry flow.
- */
 function conicValue(
   ellipse: IREllipseSegment,
   point: [number, number],
@@ -227,9 +187,7 @@ function conicValue(
   );
 }
 
-/**
- * Handles gradients parallel in the geometry flow.
- */
+/** Parallel normals distinguish a tangency from a crossing at a common point. */
 function gradientsParallel(
   a: IREllipseSegment,
   b: IREllipseSegment,
@@ -245,9 +203,7 @@ function gradientsParallel(
   );
 }
 
-/**
- * Handles quadratic roots in the geometry flow.
- */
+/** A near-zero discriminant must produce one tangent hit instead of two crossings. */
 function quadraticRoots(a: number, b: number, c: number): number[] {
   if (Math.abs(a) <= ELLIPSE_TOLERANCE)
     return Math.abs(b) <= ELLIPSE_TOLERANCE ? [] : [-c / b];
@@ -258,9 +214,7 @@ function quadraticRoots(a: number, b: number, c: number): number[] {
   return [(-b - root) / (2 * a), (-b + root) / (2 * a)];
 }
 
-/**
- * Handles deduplicate in the geometry flow.
- */
+/** The seam and a polynomial root can describe the same point. Keep the first parameter pair. */
 function deduplicate(intersections: ConicIntersection[]): ConicIntersection[] {
   return intersections.filter(
     (hit, index) =>

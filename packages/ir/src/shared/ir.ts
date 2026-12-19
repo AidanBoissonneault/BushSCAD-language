@@ -1,12 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file ir.ts
- * @purpose Provides IR behavior for the shared in IR package.
- * @last-edited October 6, 2026
- */
-
-// Sketch primitives
-
 export type {
   IRArcSegment,
   IRClosedBody,
@@ -102,14 +93,6 @@ import type {
   IRRef,
 } from './ir-domain.js';
 
-/**
- * Ir op accepts IRSketch, IRExtrude, IRCut, IRSolidCut, IRRevolve, IRRadialExtrude, IRRadialCut,
- * IRLoft, IRFillet, IRChamfer, IRFuse, IRShell, IRDraft, IRThread, IRRotate, IRPatternLinear,
- * IRPatternRadial, IRMirror, IRTransform, IRPartBoundary, IRPath, IRSweep, IRSweepCut, IRFit,
- * IRAssert, IRHardwareVisual, IRJoint, IRImportShape, IRHeal, IRDefeature, IRRef,
- * IRDeclareShape, IRAlignShape, IRSolidPrimitive, and
- * import('../geometry/surface.js').IRSurfaceOp.
- */
 export type IRCacheContextValue = number | string | boolean;
 
 /** Scalar lexical values preserved only when a cache breakpoint has a condition. */
@@ -156,9 +139,7 @@ export type IROp = (
   cacheContext?: IRCacheContext;
 };
 
-/**
- * Ir program, including ops, parts, base unit mm, workplane, and interaction.
- */
+/** The bridge receives operations in evaluation order because loops and branches are already resolved. */
 export type IRProgram = {
   ops: IROp[];
   parts: string[]; // part names in declaration order
@@ -168,11 +149,6 @@ export type IRProgram = {
   interaction?: import('../metadata/interaction-provenance.js').InteractionSnapshot;
 };
 
-// OCCT bridge output
-
-/**
- * Mesh data, including part name, body name, color, uses default color, and material.
- */
 export type MeshData = {
   partName: string;
   bodyName?: string; // IR-level body name; set when mesh maps to a single named body
@@ -187,15 +163,9 @@ export type MeshData = {
   hardwareKind?: 'bolt' | 'insert';
 };
 
-/**
- * Occt error, including message and span.
- */
 export type OcctError = {
   message: string;
   span: SourceSpan;
 };
 
-/**
- * Accepted values for export format are 'step' and 'stl'.
- */
 export type ExportFormat = 'step' | 'stl';

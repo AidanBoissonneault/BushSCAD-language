@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file eval-metrics.ts
- * @purpose Evaluates metrics for the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type { IRPrimitive, RevolveOp } from '@bushscad/ir';
 import {
   bounds2FromPoints,
@@ -14,48 +7,65 @@ import {
   profileVectorToRevolveLocal,
   revolvePlantLineLocalNormal,
 } from '@bushscad/ir';
-import type { EvalCtx, FaceMetrics, PlantAnchorInfo } from './eval-types.js';
+import type { EvalCtx, AnchorFaceDir, PlantAnchorInfo } from './eval-types.js';
 import { registerExtrudeProfileAnchor } from '../sketch/eval-profile-anchors.js';
 
 const GEOM_EPS = 1e-7;
 
-// Primitive geometry helpers
+type ProfileMetrics = { width: number; height: number; area: number };
 
-/**
- * Handles metrics for primitive in the core flow.
- */
-export function metricsForPrimitive(
-  prim: IRPrimitive,
-  objName: string,
-): FaceMetrics | null {
+/** A circle occupies only part of its bounding square. Rectangular profiles
+ * retain the envelope area used by existing placement expressions. */
+export function metricsForPrimitive(prim: IRPrimitive): ProfileMetrics | null {
   if (prim.kind === 'rect' || prim.kind === 'roundrect') {
-    const width = prim.width;
-    const height = prim.height;
-    return {
-      width,
-      height,
-      area: width * height,
-      normal: 'z+',
-      center: { faceRef: `${objName}.top.center` },
-    };
+    const { width, height } = prim;
+    return { width, height, area: width * height };
   }
   if (prim.kind === 'circle') {
     const width = prim.diameter;
-    const height = prim.diameter;
-    return {
-      width,
-      height,
-      area: Math.PI * (prim.diameter / 2) ** 2,
-      normal: 'z+',
-      center: { faceRef: `${objName}.top.center` },
-    };
+    return { width, height: width, area: Math.PI * (width / 2) ** 2 };
   }
   return null;
 }
 
-/**
- * Registers face and solid metrics after emitting an extrude or cut operation.
- */
+/** Placement and spacing expressions must see consistent axes before the
+ * kernel builds the solid. A missing depth exposes only the two end faces. */
+export function registerProfileMetrics(
+  ctx: EvalCtx,
+  name: string,
+  top: ProfileMetrics,
+  bottom: ProfileMetrics,
+  depth?: number,
+): void {
+  function face(
+    side: AnchorFaceDir,
+    normal: string,
+    width: number,
+    height: number,
+    area = width * height,
+  ) {
+    const key = `${name}.${side}`;
+    ctx.faceMetrics.set(key, {
+      width,
+      height,
+      area,
+      normal,
+      center: { faceRef: key + '.center' },
+    });
+  }
+  face('top', 'z+', top.width, top.height, top.area);
+  face('bottom', 'z-', bottom.width, bottom.height, bottom.area);
+  if (depth === undefined) return;
+  const width = Math.max(top.width, bottom.width);
+  const height = Math.max(top.height, bottom.height);
+  ctx.solidMetrics.set(name, { width, height, depth });
+  face('front', 'y-', width, depth);
+  face('back', 'y+', width, depth);
+  face('left', 'x-', height, depth);
+  face('right', 'x+', height, depth);
+}
+
+/** Circular extrusions and nonpositive depths have no rectangular side metrics. */
 export function registerObjectMetricsWithDepth(
   ctx: EvalCtx,
   objName: string,
@@ -65,82 +75,31 @@ export function registerObjectMetricsWithDepth(
   const prim = ctx.sketches.get(sketchName);
   if (!prim) return;
   registerExtrudeProfileAnchor(ctx, objName, prim);
-  const metrics = metricsForPrimitive(prim, objName);
+  const metrics = metricsForPrimitive(prim);
   if (!metrics) return;
-  if (depth > 0 && 'width' in prim && 'height' in prim) {
-    ctx.solidMetrics.set(objName, {
-      width: prim.width,
-      height: prim.height,
-      depth,
-    });
-  }
-  ctx.faceMetrics.set(`${objName}.top`, {
-    ...metrics,
-    normal: 'z+',
-    center: { faceRef: `${objName}.top.center` },
-  });
-  ctx.faceMetrics.set(`${objName}.bottom`, {
-    ...metrics,
-    normal: 'z-',
-    center: { faceRef: `${objName}.bottom.center` },
-  });
-
-  if (depth <= 0 || !('width' in prim) || !('height' in prim)) return;
-
-  const width = prim.width;
-  const height = prim.height;
-  const sideDepth = depth;
-  ctx.faceMetrics.set(`${objName}.front`, {
-    width,
-    height: sideDepth,
-    area: width * sideDepth,
-    normal: 'y-',
-    center: { faceRef: `${objName}.front.center` },
-  });
-  ctx.faceMetrics.set(`${objName}.back`, {
-    width,
-    height: sideDepth,
-    area: width * sideDepth,
-    normal: 'y+',
-    center: { faceRef: `${objName}.back.center` },
-  });
-  ctx.faceMetrics.set(`${objName}.left`, {
-    width: height,
-    height: sideDepth,
-    area: height * sideDepth,
-    normal: 'x-',
-    center: { faceRef: `${objName}.left.center` },
-  });
-  ctx.faceMetrics.set(`${objName}.right`, {
-    width: height,
-    height: sideDepth,
-    area: height * sideDepth,
-    normal: 'x+',
-    center: { faceRef: `${objName}.right.center` },
-  });
+  const sideDepth =
+    depth > 0 && 'width' in prim && 'height' in prim ? depth : undefined;
+  registerProfileMetrics(ctx, objName, metrics, metrics, sideDepth);
 }
 
-/**
- * Builds the profile data required by the current operation.
- */
+/** Revolve uses the profile's radial extent. A circle spans one radius from the axis. */
 export function profileBoundingBox(
   prim: IRPrimitive,
 ): { xMin: number; xMax: number; yMin: number; yMax: number } | null {
-  if (prim.kind === 'rect') {
+  if (prim.kind === 'rect' || prim.kind === 'roundrect') {
     return { xMin: 0, xMax: prim.width, yMin: 0, yMax: prim.height };
   }
   if (prim.kind === 'circle') {
     const r = prim.diameter / 2;
     return { xMin: 0, xMax: r, yMin: -r, yMax: r };
   }
-  if (prim.kind === 'roundrect') {
-    return { xMin: 0, xMax: prim.width, yMin: 0, yMax: prim.height };
-  }
   if (prim.kind === 'polygon') {
-    return pointsBounds(prim.points);
+    return bounds2FromPoints(prim.points);
   }
   if (prim.kind === 'profile') {
-    return pointsBounds(prim.segments.flatMap((seg) => [seg.from, seg.to]));
+    return bounds2FromPoints(
+      prim.segments.flatMap((seg) => [seg.from, seg.to]),
+    );
   }
   if (prim.kind === 'sketchAt') {
     const bounds = profileBoundingBox(prim.primitive);
@@ -165,22 +124,10 @@ export function profileBoundingBox(
       yMax: Math.max(left.yMax, right.yMax),
     };
   }
-  if (prim.kind === 'sketchRef') return null;
   return null;
 }
 
-/**
- * Handles points bounds in the core flow.
- */
-function pointsBounds(
-  points: Iterable<readonly [number, number]>,
-): { xMin: number; xMax: number; yMin: number; yMax: number } | null {
-  return bounds2FromPoints(points);
-}
-
-/**
- * Handles revolve plant anchor for primitive in the core flow.
- */
+/** Plant anchors must follow the profile normal when the revolution axis changes. */
 function revolvePlantAnchorForPrimitive(
   prim: IRPrimitive,
   axis: 'x' | 'y' | 'z',
@@ -216,10 +163,7 @@ function revolvePlantAnchorForPrimitive(
   };
 }
 
-/**
- * Registers approximate face and solid metrics for a revolve operation using
- * the profile sketch bounds.
- */
+/** Axis extent and maximum radius approximate the envelope needed by later face references. */
 export function registerRevolveMetrics(
   ctx: EvalCtx,
   irName: string,
@@ -237,57 +181,12 @@ export function registerRevolveMetrics(
   const axisExtent = bb.yMax - bb.yMin;
   const diam = maxRadius * 2;
 
-  ctx.solidMetrics.set(irName, {
-    width: diam,
-    height: diam,
-    depth: axisExtent,
-  });
-
-  const faceW: FaceMetrics = {
+  const end = {
     width: diam,
     height: diam,
     area: Math.PI * maxRadius * maxRadius,
-    normal: 'z+',
-    center: { faceRef: `${irName}.top.center` },
   };
-  ctx.faceMetrics.set(`${irName}.top`, {
-    ...faceW,
-    normal: 'z+',
-    center: { faceRef: `${irName}.top.center` },
-  });
-  ctx.faceMetrics.set(`${irName}.bottom`, {
-    ...faceW,
-    normal: 'z-',
-    center: { faceRef: `${irName}.bottom.center` },
-  });
-
-  const sideW: FaceMetrics = {
-    width: diam,
-    height: axisExtent,
-    area: diam * axisExtent,
-    normal: 'x+',
-    center: { faceRef: `${irName}.right.center` },
-  };
-  ctx.faceMetrics.set(`${irName}.front`, {
-    ...sideW,
-    normal: 'y-',
-    center: { faceRef: `${irName}.front.center` },
-  });
-  ctx.faceMetrics.set(`${irName}.back`, {
-    ...sideW,
-    normal: 'y+',
-    center: { faceRef: `${irName}.back.center` },
-  });
-  ctx.faceMetrics.set(`${irName}.left`, {
-    ...sideW,
-    normal: 'x-',
-    center: { faceRef: `${irName}.left.center` },
-  });
-  ctx.faceMetrics.set(`${irName}.right`, {
-    ...sideW,
-    normal: 'x+',
-    center: { faceRef: `${irName}.right.center` },
-  });
+  registerProfileMetrics(ctx, irName, end, end, axisExtent);
 
   if (typeof around === 'string') {
     const plant = revolvePlantAnchorForPrimitive(prim, around, offset);

@@ -1,22 +1,6 @@
-/**
- * @author Aidan Boissonneault
- * @file surface-bound-sketch.test.ts
- * @purpose Tests surface bound sketch behavior in the sketch in parser package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import type { FaceRef } from '@bushscad/ir';
-import { parse } from '../../src/core/parser.js';
-
-/**
- * Parses ok from the supplied source into the sketch representation.
- */
-function parseOk(src: string): ReturnType<typeof parse>['ast'] {
-  const result = parse(src, 'surface-bound-sketch.bscd');
-  expect(result.errors).toEqual([]);
-  return result.ast;
-}
+import { parseOk } from '../fixtures/parse.js';
 
 describe('surface-bound sketches', () => {
   it('parses @ face sketch placement as a distinct placement mode', () => {

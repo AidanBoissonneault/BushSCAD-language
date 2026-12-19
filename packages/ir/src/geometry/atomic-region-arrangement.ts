@@ -1,25 +1,15 @@
-/**
- * @author Aidan Boissonneault
- * @file atomic-region-arrangement.ts
- * @purpose Provides atomic region arrangement behavior for the geometry in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { IRProfileLoop } from './profileRegions.js';
 import { intersectEllipseSegment } from './conicIntersections.js';
 
 const EPS = 1e-7;
 
-/**
- * Atomic arrangement coordinates, including xs, ys, and point geometry.
- */
 export type AtomicArrangementCoordinates = {
   xs: number[];
   ys: number[];
   points: [number, number][];
 };
 
-/** Builds deterministic sampling axes using exact conic crossing coordinates. */
+/** Crossings must split the sampling grid even when neither loop has a vertex there. */
 export function atomicArrangementCoordinates(
   loops: IRProfileLoop[],
 ): AtomicArrangementCoordinates {
@@ -37,9 +27,7 @@ export function atomicArrangementCoordinates(
   return { xs: sortedUnique(xs), ys: sortedUnique(ys), points };
 }
 
-/**
- * Adds intersections to its owning collection.
- */
+/** Each unordered pair contributes its crossing coordinates only once. */
 function addIntersections(
   loops: IRProfileLoop[],
   xs: number[],
@@ -55,9 +43,7 @@ function addIntersections(
   }
 }
 
-/**
- * Handles exact conic intersections in the geometry flow.
- */
+/** Null requests polygon fallback. An empty result means conic testing found no discrete crossings. */
 export function exactConicIntersections(
   first: IRProfileLoop,
   second: IRProfileLoop,
@@ -75,30 +61,35 @@ export function exactConicIntersections(
   );
 }
 
-/** Returns exact discrete intersections for one profile-segment pair. */
 function conicPairIntersections(
   first: IRProfileLoop['segments'][number],
   second: IRProfileLoop['segments'][number],
 ): [number, number][] {
   const ellipse =
-    first.kind === 'ellipse' ? first : second.kind === 'ellipse' ? second : null;
+    first.kind === 'ellipse'
+      ? first
+      : second.kind === 'ellipse'
+        ? second
+        : null;
   if (!ellipse) return [];
-  const result = intersectEllipseSegment(ellipse, ellipse === first ? second : first);
+  const result = intersectEllipseSegment(
+    ellipse,
+    ellipse === first ? second : first,
+  );
   return result.relation === 'discrete'
     ? result.intersections.map((hit) => hit.point)
     : [];
 }
 
-/**
- * Handles sampled intersections in the geometry flow.
- */
+/** Reuse the second boundary across all edges of the first polygon. */
 function sampledIntersections(
   first: IRProfileLoop,
   second: IRProfileLoop,
 ): [number, number][] {
   const points: [number, number][] = [];
+  const edges = polygonEdges(second.samplePoints);
   for (const edgeA of polygonEdges(first.samplePoints)) {
-    for (const edgeB of polygonEdges(second.samplePoints)) {
+    for (const edgeB of edges) {
       const point = segmentIntersection(edgeA[0], edgeA[1], edgeB[0], edgeB[1]);
       if (point) points.push(point);
     }
@@ -106,9 +97,7 @@ function sampledIntersections(
   return uniquePoints(points);
 }
 
-/**
- * Appends intersection to the current output.
- */
+/** Probe both sides of each crossing so narrow regions can survive grid rounding. */
 function appendIntersection(
   point: [number, number],
   xs: number[],
@@ -125,9 +114,6 @@ function appendIntersection(
   );
 }
 
-/**
- * Creates a segment from its endpoint coordinates.
- */
 function segmentIntersection(
   a: [number, number],
   b: [number, number],
@@ -140,7 +126,7 @@ function segmentIntersection(
     : null;
 }
 
-/** Returns the infinite-line crossing used by polygon clipping and sampling. */
+/** Near-parallel edges use the existing endpoint to avoid division by a tiny determinant. */
 export function lineIntersection(
   a: [number, number],
   b: [number, number],
@@ -157,9 +143,7 @@ export function lineIntersection(
   return [a[0] + bax * t, a[1] + bay * t];
 }
 
-/**
- * Handles polygon edges in the geometry flow.
- */
+/** Implicit closing edges participate in both clipping and crossing detection. */
 export function polygonEdges(
   points: [number, number][],
 ): [[number, number], [number, number]][] {
@@ -169,9 +153,6 @@ export function polygonEdges(
   ]);
 }
 
-/**
- * Creates point geometry from the supplied coordinates.
- */
 function pointOnSegment(
   point: [number, number],
   a: [number, number],
@@ -185,18 +166,13 @@ function pointOnSegment(
   );
 }
 
-/**
- * Handles sorted unique in the geometry flow.
- */
 function sortedUnique(values: number[]): number[] {
   return [
     ...new Set(values.map((value) => Math.round(value / EPS) * EPS)),
   ].sort((a, b) => a - b);
 }
 
-/**
- * Removes duplicate points values while preserving their first occurrence.
- */
+/** Keep the first crossing within tolerance to preserve deterministic sample order. */
 function uniquePoints(points: [number, number][]): [number, number][] {
   return points.filter(
     (point, index) =>
@@ -208,9 +184,6 @@ function uniquePoints(points: [number, number][]): [number, number][] {
   );
 }
 
-/**
- * Handles interior point in the geometry flow.
- */
 function interiorPoint(points: [number, number][]): [number, number] {
   return [
     points.reduce((sum, point) => sum + point[0], 0) /

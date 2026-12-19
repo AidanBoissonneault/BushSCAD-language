@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file operation-access.test.ts
- * @purpose Tests operation access behavior in the pipeline in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type { IRAssert, IRMirror, IRSolidCut } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { operationAccess } from '../../src/index.js';

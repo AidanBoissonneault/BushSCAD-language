@@ -1,22 +1,7 @@
-/**
- * @author Aidan Boissonneault
- * @file m40-optional-keyword-args.test.ts
- * @purpose Tests m40 optional keyword args behavior in the statements in parser package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import type { PartDecl, SketchDecl } from '@bushscad/ir';
+import { parseOk } from '../fixtures/parse.js';
 import { parse } from '../../src/core/parser.js';
-
-/**
- * Parses ok from the supplied source into the statements representation.
- */
-function parseOk(source: string) {
-  const result = parse(source, 'm40.bscd');
-  expect(result.errors).toEqual([]);
-  return result.ast;
-}
 
 describe('M40 optional keyword arguments', () => {
   it('parses named and mixed sketch primitive value arguments', () => {

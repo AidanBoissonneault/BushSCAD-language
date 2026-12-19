@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file metadata-syntax.test.ts
- * @purpose Tests metadata syntax behavior in the statements in parser package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import type {
   MetadataAssignment,
@@ -13,32 +6,15 @@ import type {
   RefObjDecl,
   RefPartDecl,
 } from '@bushscad/ir';
+import { parseOk } from '../fixtures/parse.js';
 import { parse } from '../../src/core/parser.js';
 
-/**
- * Parses ok from the supplied source into the statements representation.
- */
-function parseOk(source: string): Program {
-  const result = parse(source, 'metadata-syntax.test.bscd');
-  expect(
-    result.errors,
-    `parse errors: ${result.errors.map((error) => error.message).join(', ')}`,
-  ).toHaveLength(0);
-  return result.ast;
-}
-
-/**
- * Parses errors from the supplied source into the statements representation.
- */
 function parseErrors(source: string): string[] {
   return parse(source, 'metadata-syntax.test.bscd').errors.map(
     (error) => error.message,
   );
 }
 
-/**
- * Returns the first part that matches the requested condition.
- */
 function firstPart(ast: Program): PartDecl {
   return ast.statements.find((stmt): stmt is PartDecl => stmt.kind === 'part')!;
 }

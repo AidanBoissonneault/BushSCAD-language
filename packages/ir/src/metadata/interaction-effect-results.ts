@@ -1,14 +1,7 @@
-/**
- * @author Aidan Boissonneault
- * @file interaction-effect-results.ts
- * @purpose Provides interaction effect results behavior for the metadata in IR package.
- * @last-edited October 6, 2026
- */
-
 import { renderedTargetsForEntity } from './interaction-lookup/rendered-targets.js';
 import type { InteractionSnapshot } from './interaction-provenance.js';
 
-/** Follows an operation's dependency outputs to all currently rendered entities. */
+/** A consumed input can still lead to selectable geometry through later effects. */
 export function finalRenderedEntityIdsForEffect(
   snapshot: InteractionSnapshot,
   effectId: string,
@@ -17,13 +10,13 @@ export function finalRenderedEntityIdsForEffect(
     (candidate) => candidate.id === effectId,
   );
   if (!effect) return [];
-  return renderedDownstreamEntityIds(snapshot, [
+  return downstreamEntityIds(snapshot, [
     ...effect.inputEntityIds,
     ...effect.outputEntityIds,
-  ]);
+  ]).filter((id) => renderedTargetsForEntity(snapshot, id).length > 0);
 }
 
-/** Returns only one operation's concrete rendered outputs, without propagation. */
+/** Direct effect selection must exclude downstream replacements. */
 export function renderedResultEntityIdsForEffect(
   snapshot: InteractionSnapshot,
   effectId: string,
@@ -38,8 +31,8 @@ export function renderedResultEntityIdsForEffect(
     : [];
 }
 
-/** Finds rendered descendants so declarations follow later object operations. */
-export function renderedDownstreamEntityIds(
+/** Revisit earlier effects when a later output unlocks them, preserving discovery order. */
+export function downstreamEntityIds(
   snapshot: InteractionSnapshot,
   seedIds: readonly string[],
 ): string[] {
@@ -56,7 +49,5 @@ export function renderedDownstreamEntityIds(
       }
     }
   }
-  return [...affected].filter(
-    (id) => renderedTargetsForEntity(snapshot, id).length > 0,
-  );
+  return [...affected];
 }

@@ -1,19 +1,5 @@
-/**
- * @author Aidan Boissonneault
- * @file wrapTypes.ts
- * @purpose Provides point utilities and evaluated settings for wrap geometry.
- * @last-edited October 6, 2026
- */
-
-/**
- * wrap point represented by [number, number].
- */
-
 export type WrapPoint = [number, number];
 
-/**
- * Options for evaluated wrap, including rounded, tension, and tolerance.
- */
 export type EvaluatedWrapOptions = {
   rounded?: number;
   tension?: number;
@@ -22,32 +8,19 @@ export type EvaluatedWrapOptions = {
 
 export const GEOM_EPS = 1e-7;
 
-/**
- * Creates point geometry from the supplied coordinates.
- */
 export function pointDistance(a: WrapPoint, b: WrapPoint): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1]);
 }
 
-/**
- * Checks whether the supplied point values are equivalent.
- */
 export function samePoint(a: WrapPoint, b: WrapPoint): boolean {
   return pointDistance(a, b) <= GEOM_EPS;
 }
 
-/**
- * Clamps to its supported range.
- */
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-/**
- * Computes signed area for a closed wrap point loop.
- * Wrap rounding and generated-edge flexing both need consistent loop
- * orientation to decide which side of an edge is interior.
- */
+/** Rounding and flexing must agree on which side of the loop is inside. */
 export function signedArea(points: WrapPoint[]): number {
   return (
     points.reduce((sum, point, index) => {

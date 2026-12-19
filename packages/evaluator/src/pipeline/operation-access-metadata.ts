@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file operation-access-metadata.ts
- * @purpose Provides operation access metadata behavior for the pipeline in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type {
   CompilationCostClass,
   CompilationGraphNodeKind,
@@ -12,9 +5,6 @@ import type {
   IROp,
 } from '@bushscad/ir';
 
-/**
- * Type used for operation static access.
- */
 export type OperationStaticAccess = Readonly<{
   role: CompilationGraphNodeKind;
   polarity: CompilationPolarity;
@@ -27,13 +17,15 @@ export type OperationStaticAccess = Readonly<{
   estimatedCost: CompilationCostClass;
 }>;
 
-/**
- * Handles meta in the pipeline flow.
- */
+type PolicyOverrides = Partial<
+  Omit<OperationStaticAccess, 'role' | 'polarity'>
+>;
+
+/** New operations must opt in to caching only when their inputs fully describe the result. */
 const meta = (
   role: CompilationGraphNodeKind,
   polarity: CompilationPolarity,
-  options: Partial<Omit<OperationStaticAccess, 'role' | 'polarity'>> = {},
+  options: PolicyOverrides = {},
 ): OperationStaticAccess => ({
   role,
   polarity,
@@ -47,13 +39,11 @@ const meta = (
   ...options,
 });
 
-/**
- * Handles recipe in the pipeline flow.
- */
+/** Reproducible definitions can be cached and reused by independent workers. */
 const recipe = (
   role: CompilationGraphNodeKind,
   polarity: CompilationPolarity,
-  options: Partial<Omit<OperationStaticAccess, 'role' | 'polarity'>> = {},
+  options: PolicyOverrides = {},
 ): OperationStaticAccess =>
   meta(role, polarity, {
     cacheSafe: true,
@@ -62,12 +52,10 @@ const recipe = (
     ...options,
   });
 
-/**
- * Handles mutation in the pipeline flow.
- */
+/** Changes to an existing solid depend on the topology left by earlier operations. */
 const mutation = (
   polarity: CompilationPolarity = 'neutral',
-  options: Partial<Omit<OperationStaticAccess, 'role' | 'polarity'>> = {},
+  options: PolicyOverrides = {},
 ): OperationStaticAccess =>
   meta('operation', polarity, {
     topologySensitive: true,
@@ -149,7 +137,7 @@ const STATIC_ACCESS: Record<IROp['kind'], OperationStaticAccess> = {
   }),
 };
 
-/** Returns the exhaustive static scheduling policy for an operation kind. */
+/** An exhaustive table forces new operation kinds to declare their ordering and cache constraints. */
 export function staticOperationAccess(
   kind: IROp['kind'],
 ): OperationStaticAccess {

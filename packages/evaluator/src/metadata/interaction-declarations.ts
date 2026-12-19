@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file interaction-declarations.ts
- * @purpose Provides interaction declarations behavior for the metadata in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type { Program, SourceSpan } from '@bushscad/ir';
 
 const DECLARATION_KINDS = new Set([
@@ -19,16 +12,13 @@ const DECLARATION_KINDS = new Set([
   'place',
 ]);
 
-/**
- * Interaction declaration source, including span, link span, and name.
- */
 export type InteractionDeclarationSource = {
   readonly span: SourceSpan;
   readonly linkSpan?: SourceSpan;
   readonly name?: string;
 };
 
-/** Collects authored declaration/instance ranges from the resolved AST. */
+/** Source links must survive loop expansion. */
 export function collectInteractionDeclarationSpans(
   program: Program,
 ): InteractionDeclarationSource[] {
@@ -38,13 +28,7 @@ export function collectInteractionDeclarationSpans(
   return declarations;
 }
 
-/**
- * Recursively collects authored declarations while avoiding AST cycles.
- *
- * Why:
- * Resolved programs may share objects, so a visited set keeps provenance
- * collection stable and prevents repeated traversal.
- */
+/** Imports can share nodes or form cycles, so visit each object once. */
 function visitInteractionValue(
   value: unknown,
   declarations: InteractionDeclarationSource[],
@@ -59,7 +43,7 @@ function visitInteractionValue(
   }
 }
 
-/** Adds declaration metadata when the current AST object is an authored node. */
+/** Keep identifier spans separate so navigation selects only the name. */
 function appendInteractionDeclaration(
   node: Record<string, unknown>,
   declarations: InteractionDeclarationSource[],
@@ -74,23 +58,63 @@ function appendInteractionDeclaration(
   });
 }
 
-/** Returns the narrowest authored declaration and causal name for an IR op. */
-export function interactionDeclarationSource(
-  opSpan: SourceSpan,
+/** Most objects occupy one line. Keep enclosing parts in a separate list so
+ * a long part costs one entry regardless of its source length. */
+export function declarationLookup(
   declarations: readonly InteractionDeclarationSource[],
-): InteractionDeclarationSource {
-  return (
-    declarations
-      .filter((candidate) => contains(candidate.span, opSpan))
-      .sort((left, right) => spanSize(left.span) - spanSize(right.span))[0] ?? {
-      span: opSpan,
+) {
+  const lines = new Map<number, number[]>();
+  const multiline: number[] = [];
+  declarations.forEach(({ span }, index) => {
+    if ((span.endLine ?? span.line) !== span.line) {
+      multiline.push(index);
+      return;
     }
-  );
+    const line = lines.get(span.line);
+    if (line) line.push(index);
+    else lines.set(span.line, [index]);
+  });
+
+  // Unrolled operations and the sketch pass revisit the same authored spans.
+  const cache = new Map<SourceSpan, InteractionDeclarationSource>();
+  return (span: SourceSpan): InteractionDeclarationSource => {
+    const cached = cache.get(span);
+    if (cached) return cached;
+    const source = closestDeclaration(
+      span,
+      declarations,
+      lines.get(span.line) ?? [],
+      multiline,
+    );
+    cache.set(span, source);
+    return source;
+  };
 }
 
-/**
- * Returns whether the input meets the `span` condition.
- */
+/** Equal-size spans must still prefer the first authored declaration even
+ * when the two candidates came from different buckets. */
+function closestDeclaration(
+  span: SourceSpan,
+  declarations: readonly InteractionDeclarationSource[],
+  local: number[],
+  multiline: number[],
+): InteractionDeclarationSource {
+  let best = Infinity;
+  let size = Infinity;
+  for (const bucket of [local, multiline]) {
+    for (const index of bucket) {
+      const candidate = declarations[index]!;
+      if (!contains(candidate.span, span)) continue;
+      const current = spanSize(candidate.span);
+      if (current < size || (current === size && index < best)) {
+        best = index;
+        size = current;
+      }
+    }
+  }
+  return declarations[best] ?? { span };
+}
+
 function isSpan(value: unknown): value is SourceSpan {
   if (!value || typeof value !== 'object') return false;
   const span = value as Partial<SourceSpan>;
@@ -101,31 +125,29 @@ function isSpan(value: unknown): value is SourceSpan {
   );
 }
 
-/**
- * Handles contains in the metadata flow.
- */
 function contains(outer: SourceSpan, inner: SourceSpan): boolean {
-  if (outer.file !== inner.file) return false;
-  const outerEnd = [outer.endLine ?? outer.line, outer.endCol ?? outer.col];
-  const innerEnd = [inner.endLine ?? inner.line, inner.endCol ?? inner.col];
   return (
-    compare([outer.line, outer.col], [inner.line, inner.col]) <= 0 &&
-    compare(outerEnd, innerEnd) >= 0
+    outer.file === inner.file &&
+    beforeOrEqual(outer.line, outer.col, inner.line, inner.col) &&
+    beforeOrEqual(
+      inner.endLine ?? inner.line,
+      inner.endCol ?? inner.col,
+      outer.endLine ?? outer.line,
+      outer.endCol ?? outer.col,
+    )
   );
 }
 
-/**
- * Compares using the requested criteria.
- */
-function compare(left: number[], right: number[]): number {
-  return left[0] === right[0]
-    ? (left[1] ?? 0) - (right[1] ?? 0)
-    : (left[0] ?? 0) - (right[0] ?? 0);
+/** Inclusive endpoints allow an operation to match its own declaration exactly. */
+function beforeOrEqual(
+  line: number,
+  col: number,
+  lastLine: number,
+  lastCol: number,
+): boolean {
+  return line === lastLine ? col <= lastCol : line < lastLine;
 }
 
-/**
- * Handles span size in the metadata flow.
- */
 function spanSize(span: SourceSpan): number {
   return (
     ((span.endLine ?? span.line) - span.line) * 100_000 +

@@ -1,76 +1,52 @@
-/**
- * @author Aidan Boissonneault
- * @file sketch-segment-names.ts
- * @purpose Provides sketch segment names behavior for the sketch in resolver package.
- * @last-edited October 6, 2026
- */
-
-import type { SketchPrimitive } from '@bushscad/ir';
+import type { SketchDecl, SketchPrimitive } from '@bushscad/ir';
+import type { State } from '../core/types.js';
 import { collectPathSegmentNames } from './path-segment-names.js';
 
-/**
- * Collects source names that become selectable edges on a derived solid.
- * Face-reference validation runs before evaluation and OCCT construction. It
- * therefore needs the same profile labels and compact rectangle side names
- * that the geometry bridge will later register on extruded objects.
- */
-export function sketchPrimitiveSegmentNames(
+const SIDES = ['bottom', 'right', 'top', 'left'];
+
+/** Empty profiles must not erase inherited names. Forward collection and validation
+ * use the same spelling and insertion order as the geometry selectors. */
+export function registerSketchSegmentNames(
+  sketch: SketchDecl,
+  state: State,
+): void {
+  const names = new Set<string>();
+  visitProfile(sketch.primitive, '', (primitive, prefix) => {
+    if (primitive.kind === 'pathSketch') {
+      for (const name of collectPathSegmentNames(primitive.items))
+        names.add(prefix + name);
+    } else if (primitive.kind === 'rect') {
+      if (prefix) for (const side of SIDES) names.add(prefix + side);
+      if (primitive.sideNames)
+        for (const name of Object.values(primitive.sideNames))
+          names.add(prefix + name);
+    }
+  });
+  if (names.size) state.profileSketchSegments.set(sketch.name, names);
+}
+
+/** Report aliases before their descendants and left operands before right ones.
+ * Both selector registration and duplicate diagnostics depend on this order. */
+export function visitProfile(
   primitive: SketchPrimitive,
-  componentPath: readonly string[] = [],
-): Set<string> {
+  prefix: string,
+  visit: (node: SketchPrimitive, prefix: string) => void,
+): void {
   switch (primitive.kind) {
-    case 'pathSketch':
-      return qualifyNames(
-        collectPathSegmentNames(primitive.items),
-        componentPath,
-      );
-    case 'rect':
-      return qualifyNames(
-        componentPath.length > 0
-          ? [
-              'bottom',
-              'right',
-              'top',
-              'left',
-              ...Object.values(primitive.sideNames ?? {}),
-            ]
-          : Object.values(primitive.sideNames ?? {}),
-        componentPath,
-      );
-    case 'sketchAlias':
-      return sketchPrimitiveSegmentNames(primitive.primitive, [
-        ...componentPath,
-        primitive.name,
-      ]);
+    case 'sketchAlias': {
+      const path = prefix + primitive.name;
+      visit(primitive, path);
+      return visitProfile(primitive.primitive, path + '.', visit);
+    }
     case 'sketchAt':
     case 'sketchConstruction':
     case 'sketchOffset':
     case 'sketchFillet':
-      return sketchPrimitiveSegmentNames(primitive.primitive, componentPath);
+      return visitProfile(primitive.primitive, prefix, visit);
     case 'sketchBoolean':
-      return unionNames(
-        sketchPrimitiveSegmentNames(primitive.left, componentPath),
-        sketchPrimitiveSegmentNames(primitive.right, componentPath),
-      );
+      visitProfile(primitive.left, prefix, visit);
+      return visitProfile(primitive.right, prefix, visit);
     default:
-      return new Set();
+      visit(primitive, prefix);
   }
-}
-
-/**
- * Handles qualify names in the sketch flow.
- */
-function qualifyNames(
-  names: Iterable<string>,
-  componentPath: readonly string[],
-): Set<string> {
-  const prefix = componentPath.length > 0 ? `${componentPath.join('.')}.` : '';
-  return new Set([...names].map((name) => `${prefix}${name}`));
-}
-
-/**
- * Handles union names in the sketch flow.
- */
-function unionNames(first: Set<string>, second: Set<string>): Set<string> {
-  return new Set([...first, ...second]);
 }

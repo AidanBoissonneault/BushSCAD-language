@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file example-20-6-named-planes-for-tiered.test.ts
- * @purpose Tests example 20 6 named planes for tiered behavior in the core in parser package.
- * @last-edited October 6, 2026
- */
-
 import type {
   ExtrudeOp,
   FaceRef,
@@ -13,7 +6,7 @@ import type {
   SketchDecl,
 } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
-import { component } from '../fixtures/component-selectors.js';
+import { part as component } from '../fixtures/part-selectors.js';
 import { faceChain } from '../fixtures/face-ref-format.js';
 import { parseOk } from '../fixtures/parse.js';
 
@@ -84,7 +77,7 @@ part tiered {
     const objs = c.body.statements.filter((s) => s.kind === 'obj') as ObjDecl[];
     const midObj = objs.find((o) => o.name === 'mid')!;
     const op = midObj.operation as ExtrudeOp;
-    // lvl1 has no DOT, parsed as faceRef with single name segment
+    // A single segment must stay a face reference even without a dot.
     expect(op.from!.kind).toBe('faceRef');
     expect(faceChain(op.from as FaceRef)).toBe('lvl1');
   });

@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-declarations.ts
- * @purpose Parses declarations for the statements in parser package.
- * @last-edited October 6, 2026
- */
-
 import type {
   VarDecl,
   EnvDecl,
@@ -13,18 +6,16 @@ import type {
   HealDecl,
   DefeatureDecl,
   Literal,
+  ListLiteral,
   Expr,
 } from '@bushscad/ir';
-import type { Token } from '../core/token-types.js';
+
 import type { Parser } from '../core/parser.js';
 import { isNameToken } from '../expressions/parse-names.js';
 
-/**
- * Parses var from the supplied source into the statements representation.
- */
 export function parseVar(p: Parser): VarDecl {
   const start = p.peek().span;
-  p.advance(); // VAR
+  p.advance();
   const name = p.expect('IDENT').value;
   p.expect('ASSIGN');
   const value = p.parseExpr();
@@ -32,12 +23,10 @@ export function parseVar(p: Parser): VarDecl {
   return { kind: 'var', name, value, span: p.spanFrom(start) };
 }
 
-/**
- * Parses env from the supplied source into the statements representation.
- */
+/** Fallbacks must be readable before evaluation has established a variable scope. */
 export function parseEnv(p: Parser): EnvDecl {
   const start = p.peek().span;
-  p.advance(); // ENV
+  p.advance();
   const name = p.expect('IDENT').value;
   p.expect('FALLBACK');
   const fallback = parseLiteral(p);
@@ -45,9 +34,6 @@ export function parseEnv(p: Parser): EnvDecl {
   return { kind: 'env', name, fallback, span: p.spanFrom(start) };
 }
 
-/**
- * Returns whether the input meets the `font import start` condition.
- */
 export function isFontImportStart(p: Parser, offset = 0): boolean {
   return (
     p.peek(offset).kind === 'IDENT' &&
@@ -58,12 +44,9 @@ export function isFontImportStart(p: Parser, offset = 0): boolean {
   );
 }
 
-/**
- * Parses font import from the supplied source into the statements representation.
- */
 export function parseFontImport(p: Parser): FontImportDecl {
   const start = p.peek().span;
-  p.advance(); // font
+  p.advance();
   const name = p.expect('IDENT').value;
   p.expect('ASSIGN');
   p.expect('IMPORT');
@@ -72,10 +55,7 @@ export function parseFontImport(p: Parser): FontImportDecl {
   return { kind: 'fontImport', name, path, span: p.spanFrom(start) };
 }
 
-// import shape name = './path.step';
-/**
- * Returns whether the input meets the `shape import start` condition.
- */
+/** Distinguish shape imports from module imports before consuming the shared keyword. */
 export function isShapeImportStart(p: Parser, offset = 0): boolean {
   return (
     p.peek(offset).kind === 'IMPORT' &&
@@ -86,13 +66,11 @@ export function isShapeImportStart(p: Parser, offset = 0): boolean {
   );
 }
 
-/**
- * Parses shape import from the supplied source into the statements representation.
- */
+/** Keep the binding span separate so diagnostics can point to the imported name. */
 export function parseShapeImport(p: Parser): ShapeImportDecl {
   const start = p.peek().span;
-  p.advance(); // IMPORT
-  p.advance(); // shape
+  p.advance();
+  p.advance();
   const nameToken = p.expect('IDENT');
   const name = nameToken.value;
   p.expect('ASSIGN');
@@ -107,10 +85,7 @@ export function parseShapeImport(p: Parser): ShapeImportDecl {
   };
 }
 
-// heal name tolerance: <expr>;
-/**
- * Returns whether the input meets the `heal start` condition.
- */
+/** Look ahead before treating a user identifier as a repair command. */
 export function isHealStart(p: Parser, offset = 0): boolean {
   return (
     p.peek(offset).kind === 'IDENT' &&
@@ -119,12 +94,10 @@ export function isHealStart(p: Parser, offset = 0): boolean {
   );
 }
 
-/**
- * Parses heal from the supplied source into the statements representation.
- */
+/** Without a target, tolerance belongs to the operation itself. */
 export function parseHeal(p: Parser): HealDecl {
   const start = p.peek().span;
-  p.advance(); // heal
+  p.advance();
   let target: string | undefined;
   if (p.peek().value !== 'tolerance') {
     target = p.expect('IDENT').value;
@@ -138,10 +111,7 @@ export function parseHeal(p: Parser): HealDecl {
   return { kind: 'heal', target, tolerance, span: p.spanFrom(start) };
 }
 
-// defeature name holes|pockets smaller_than: <expr>;
-/**
- * Returns whether the input meets the `defeature start` condition.
- */
+/** Keep defeature available as a name outside the feature removal syntax. */
 export function isDefeatureStart(p: Parser, offset = 0): boolean {
   return (
     p.peek(offset).kind === 'IDENT' &&
@@ -150,12 +120,10 @@ export function isDefeatureStart(p: Parser, offset = 0): boolean {
   );
 }
 
-/**
- * Parses defeature from the supplied source into the statements representation.
- */
+/** A feature keyword in the target position selects the implicit object. */
 export function parseDefeature(p: Parser): DefeatureDecl {
   const start = p.peek().span;
-  p.advance(); // defeature
+  p.advance();
   let target: string | undefined;
   const nextVal = p.peek().value;
   if (nextVal !== 'holes' && nextVal !== 'pockets') {
@@ -164,7 +132,7 @@ export function parseDefeature(p: Parser): DefeatureDecl {
   const ftTok = p.advance();
   const featureType: DefeatureDecl['featureType'] =
     ftTok.value === 'pockets' ? 'pockets' : 'holes';
-  // `smaller_than` is a soft keyword represented by an identifier token.
+  // Check the spelling here so smaller_than stays available in other contexts.
   const kw = p.advance();
   if (kw.value !== 'smaller_than') {
     p.addError(`Expected 'smaller_than', got '${kw.value}'`, kw.span);
@@ -181,9 +149,7 @@ export function parseDefeature(p: Parser): DefeatureDecl {
   };
 }
 
-/**
- * Parses literal from the supplied source into the statements representation.
- */
+/** Report one invalid descendant per list item so separate fallback errors remain visible. */
 function parseLiteral(p: Parser): Literal {
   const t = p.peek();
   if (t.kind === 'NUMBER') {
@@ -200,15 +166,14 @@ function parseLiteral(p: Parser): Literal {
   }
   if (t.kind === 'LBRACKET') {
     const list = parseListLiteral(p);
-    if (list.kind === 'list') {
-      for (const item of list.items) {
-        const unsupported = firstUnsupportedEnvListValue(item);
-        if (unsupported) {
-          p.addError(
-            'Environment fallback lists may contain only literal values',
-            unsupported.span,
-          );
-        }
+
+    for (const item of list.items) {
+      const unsupported = firstUnsupportedEnvListValue(item);
+      if (unsupported) {
+        p.addError(
+          'Environment fallback lists may contain only literal values',
+          unsupported.span,
+        );
       }
     }
     return list;
@@ -216,7 +181,6 @@ function parseLiteral(p: Parser): Literal {
   p.fail(`Expected literal, got ${t.kind}`, t.span);
 }
 
-/** Finds a non-literal value before env lists reach typed manifest conversion. */
 function firstUnsupportedEnvListValue(expr: Expr): Expr | null {
   if (
     expr.kind === 'number' ||
@@ -233,10 +197,7 @@ function firstUnsupportedEnvListValue(expr: Expr): Expr | null {
   return null;
 }
 
-/**
- * Parses list literal from the supplied source into the statements representation.
- */
-export function parseListLiteral(p: Parser): Literal {
+export function parseListLiteral(p: Parser): ListLiteral {
   const start = p.advance().span;
   const items: Expr[] = [];
   while (!p.check('RBRACKET', 'EOF')) {
@@ -247,28 +208,19 @@ export function parseListLiteral(p: Parser): Literal {
   return { kind: 'list', items, span: p.spanFrom(start) };
 }
 
-/**
- * Parses named expr arg from the supplied source into the statements representation.
- */
+/** Leave positional arguments untouched until a colon confirms a name. */
 export function parseNamedExprArg(
   p: Parser,
 ): [name: string, value: Expr] | null {
-  if (!isNamedArgToken(p.peek()) || p.peek(1).kind !== 'COLON') return null;
+  if (!isNameToken(p.peek()) || p.peek(1).kind !== 'COLON') return null;
   const name = p.advance().value;
-  p.advance(); // COLON
+  p.advance();
   return [name, p.parseExpr()];
 }
 
-/**
- * Returns whether the input meets the `named arg token` condition.
- */
-export function isNamedArgToken(token: Token): boolean {
-  return isNameToken(token);
-}
+export { isNameToken as isNamedArgToken };
 
-/**
- * Parses angle expr from the supplied source into the statements representation.
- */
+/** Accept the explicit angle wrapper without introducing an extra call node. */
 export function parseAngleExpr(p: Parser): Expr {
   if (
     p.peek().kind === 'IDENT' &&

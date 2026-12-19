@@ -1,40 +1,24 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-surface.ts
- * @purpose Parses surface for the geometry in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { SurfaceDecl, SurfaceInput, SurfaceOperation } from '@bushscad/ir';
 import type { Parser } from '../core/parser.js';
 import { parseFaceRefFromIdent } from '../references/parse-refs.js';
 
-/**
- * Parses surface declarations.
- * Surface modeling has its own symbol category and operation family, so keeping
- * this grammar separate prevents object-operation parsing from absorbing
- * non-solid responsibilities.
- */
+/** Surfaces need their own declarations so name resolution can distinguish them from solids. */
 export function parseSurfaceDecl(p: Parser): SurfaceDecl {
-  const start = p.peek().span;
-  p.advance(); // SURFACE
+  const start = p.advance().span;
   const nameToken = p.expect('IDENT');
-  const name = nameToken.value;
   p.expect('ASSIGN');
   const operation = parseSurfaceOperation(p);
   p.requireSemi();
   return {
     kind: 'surface',
-    name,
+    name: nameToken.value,
     nameSpan: nameToken.span,
     operation,
     span: p.spanFrom(start),
   };
 }
 
-/**
- * Parses surface operation from the supplied source into the geometry representation.
- */
+/** Inline and declared surfaces must accept the same boundary forms. */
 function parseSurfaceOperation(p: Parser): SurfaceOperation {
   const start = p.peek().span;
   if (p.eat('FILL')) {
@@ -66,9 +50,7 @@ function parseSurfaceOperation(p: Parser): SurfaceOperation {
   );
 }
 
-/**
- * Parses surface input from the supplied source into the geometry representation.
- */
+/** Leave names unresolved so inline operations can also refer to declared surfaces. */
 export function parseSurfaceInput(p: Parser): SurfaceInput {
   const start = p.peek().span;
   if (p.check('FILL', 'OFFSET_SURFACE')) {

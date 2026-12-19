@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file var-env-base-unit.test.ts
- * @purpose Tests var env base unit behavior in the core in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { EnvDecl, VarDecl } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { parse } from '../../src/core/parser.js';

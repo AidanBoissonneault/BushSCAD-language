@@ -1,55 +1,22 @@
-/**
- * @author Aidan Boissonneault
- * @file imports.ts
- * @purpose Provides imports behavior for the modules in resolver package.
- * @last-edited October 6, 2026
- */
-
 import type {
-  ExportDecl,
   FontImportDecl,
   ShapeImportDecl,
   ImportDecl,
   Program,
 } from '@bushscad/ir';
 import { parse } from '@bushscad/parser';
-import { Scope } from '../core/scope.js';
+import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
-import {
-  collectGlobalAnchors,
-  collectTopLevel,
-} from '../declarations/collect.js';
 import { addError } from '../core/errors.js';
-import {
-  collectExports,
-  defineImportedExport,
-  exportWithName,
-} from './exports.js';
-import {
-  importedFontFsPath,
-  importedShapeFsPath,
-  resolvePath,
-} from '../sketch/paths.js';
+import { bindExports } from './exports.js';
 
-/**
- * Defines the `ResolveProgramFn` callback contract used by the modules layer.
- */
-type ResolveProgramFn = (
-  ast: Program,
-  scope: Scope,
-  state: State,
-  filePath: string,
-) => void;
-
-/**
- * Resolves an import declaration by parsing the imported file and exposing its exports.
- */
+/** A namespace still needs child diagnostics, but only direct imports expose declarations. */
 export function resolveImport(
   stmt: ImportDecl,
   scope: Scope,
   state: State,
   filePath: string,
-  resolveProgram: ResolveProgramFn,
+  resolveProgram: (ast: Program, state: State, filePath: string) => void,
 ): void {
   const importPath = resolvePath(filePath, stmt.path);
   stmt.resolved = [];
@@ -66,74 +33,15 @@ export function resolveImport(
     return;
   }
 
-  const importedAst = resolveImportedProgram(
-    source,
-    importPath,
-    stmt.path,
-    state,
-    resolveProgram,
-  );
-
-  const exports = collectExports(importedAst);
-  const dependencies = importDependencies(importedAst);
-
-  if (stmt.names === null && stmt.namespace === null) {
-    const resolved = [...exports.values()];
-    stmt.resolved = [...dependencies, ...resolved];
-    for (const exp of resolved) defineImportedExport(scope, state, exp);
-  } else if (stmt.namespace !== null) {
-    scope.define(stmt.namespace, 'component');
-  } else if (stmt.names !== null) {
-    const resolved = resolveNamedImports(stmt, exports, scope, state);
-    stmt.resolved = [...dependencies, ...resolved];
-  }
+  const { ast, errors } = parse(source, importPath);
+  for (const error of errors)
+    addError(state, `In '${stmt.path}': ${error.message}`, error.span);
+  resolveProgram(ast, childImportState(state, importPath), importPath);
+  if (stmt.namespace !== null) scope.define(stmt.namespace, 'component');
+  else bindExports(stmt, ast, scope, state);
 }
 
-/**
- * Resolves imported program against the current scope and reports unresolved references.
- */
-function resolveImportedProgram(
-  source: string,
-  importPath: string,
-  sourcePath: string,
-  state: State,
-  resolveProgram: ResolveProgramFn,
-): Program {
-  const parsed = parse(source, importPath);
-  appendParseErrors(parsed, sourcePath, state);
-  const childState = childImportState(state, importPath);
-  const childScope = new Scope();
-  collectGlobalAnchors(parsed.ast, childState.globalAnchors);
-  collectTopLevel(parsed.ast, childScope, childState);
-  resolveProgram(parsed.ast, childScope, childState, importPath);
-  return parsed.ast;
-}
-
-/**
- * Appends parse errors to the current output.
- */
-function appendParseErrors(
-  parsed: ReturnType<typeof parse>,
-  sourcePath: string,
-  state: State,
-): void {
-  for (const error of parsed.errors) {
-    state.errors.push({
-      message: `In '${sourcePath}': ${error.message}`,
-      span: {
-        file: error.span.file,
-        line: error.span.line,
-        col: error.span.col,
-        endLine: error.span.endLine,
-        endCol: error.span.endCol,
-      },
-    });
-  }
-}
-
-/**
- * Handles child import state in the modules flow.
- */
+/** Child files inherit selector knowledge but cannot leak local bindings into siblings. */
 function childImportState(state: State, importPath: string): State {
   return {
     errors: state.errors,
@@ -151,83 +59,24 @@ function childImportState(state: State, importPath: string): State {
   };
 }
 
-/**
- * Imports dependencies into the current workspace.
- */
-function importDependencies(
-  ast: Program,
-): Array<ImportDecl | FontImportDecl | ShapeImportDecl> {
-  return ast.statements.filter(
-    (statement): statement is ImportDecl | FontImportDecl | ShapeImportDecl =>
-      statement.kind === 'import' ||
-      statement.kind === 'fontImport' ||
-      statement.kind === 'shapeImport',
-  );
-}
+const EXTENSIONS = { font: ['.ttf', '.otf'], shape: ['.step', '.stp', '.stl'] };
 
-/**
- * Resolves named imports against the current scope and reports unresolved references.
- */
-function resolveNamedImports(
-  stmt: ImportDecl,
-  exports: Map<string, ExportDecl>,
-  scope: Scope,
-  state: State,
-): ExportDecl[] {
-  const resolved: ExportDecl[] = [];
-  for (const { name, alias } of stmt.names ?? []) {
-    const exp = exports.get(name);
-    if (!exp) {
-      addError(state, `'${name}' not found in '${stmt.path}'`, stmt.span);
-      continue;
-    }
-    const imported = exportWithName(exp, alias ?? name);
-    defineImportedExport(scope, state, imported);
-    resolved.push(imported);
-  }
-  return resolved;
-}
-
-/**
- * Resolves and validates a font import path and optional asset load.
- */
-export function resolveFontImport(
-  stmt: FontImportDecl,
-  state: State,
-  filePath: string,
-): void {
-  const resolvedPath = resolvePath(filePath, stmt.path);
-  stmt.resolvedPath = resolvedPath;
-  stmt.fsPath = importedFontFsPath(resolvedPath);
-  validateImportedAsset(stmt, state, resolvedPath, 'font', ['.ttf', '.otf']);
-}
-
-/**
- * Resolves and validates a shape import path and optional asset load.
- */
-export function resolveShapeImport(
-  stmt: ShapeImportDecl,
-  state: State,
-  filePath: string,
-): void {
-  const resolvedPath = resolvePath(filePath, stmt.path);
-  stmt.resolvedPath = resolvedPath;
-  stmt.fsPath = importedShapeFsPath(resolvedPath);
-  validateImportedAsset(stmt, state, resolvedPath, 'shape', [
-    '.step',
-    '.stp',
-    '.stl',
-  ]);
-}
-
-/** Validates an imported asset's file extension and that it loads. */
-function validateImportedAsset(
+/** Both asset kinds need stable virtual paths even when loading is disabled or fails. */
+export function resolveAssetImport(
   stmt: FontImportDecl | ShapeImportDecl,
   state: State,
-  resolvedPath: string,
-  kind: string,
-  extensions: string[],
+  filePath: string,
 ): void {
+  const kind = stmt.kind === 'fontImport' ? 'font' : 'shape';
+  const extensions = EXTENSIONS[kind];
+  const resolvedPath = resolvePath(filePath, stmt.path);
+  stmt.resolvedPath = resolvedPath;
+  const safePrefix = resolvedPath
+    .replace(/\\/g, '/')
+    .replace(/[^A-Za-z0-9._-]+/g, '_')
+    .replace(/^_+/, '');
+
+  stmt.fsPath = `/${kind}s/imported/${safePrefix || resolvedPath.slice(resolvedPath.lastIndexOf('/') + 1)}`;
   const lower = resolvedPath.toLowerCase();
   if (!extensions.some((ext) => lower.endsWith(ext))) {
     addError(
@@ -240,4 +89,19 @@ function validateImportedAsset(
   if (state.loadAsset && state.loadAsset(resolvedPath) === null) {
     addError(state, `Cannot load ${kind} '${stmt.path}'`, stmt.span);
   }
+}
+
+/** Virtual workspace imports must resolve without platform-specific filesystem rules. */
+function resolvePath(baseFile: string, importPath: string): string {
+  if (!importPath.startsWith('.')) return importPath;
+  const sep = baseFile.lastIndexOf('/');
+  const dir = sep >= 0 ? baseFile.slice(0, sep) : '';
+  const combined = dir ? `${dir}/${importPath}` : importPath;
+  const parts = combined.split('/');
+  const out: string[] = [];
+  for (const part of parts) {
+    if (part === '..') out.pop();
+    else if (part !== '.') out.push(part);
+  }
+  return out.join('/');
 }

@@ -1,14 +1,6 @@
-/**
- * @author Aidan Boissonneault
- * @file details.ts
- * @purpose Provides details behavior for the ast in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { ASTSourceSpan } from './sourceSpan.js';
 import type { Expr, RepeatableFaceRef } from './expressions.js';
 
-/** Post-object detail operations applied to existing geometry. */
 export type DetailStatement =
   | FilletDetail
   | ChamferDetail
@@ -16,9 +8,6 @@ export type DetailStatement =
   | DraftDetail
   | ThreadDetail;
 
-/**
- * Fillet detail, including operation kind, target, radius, and span.
- */
 export type FilletDetail = {
   kind: 'fillet';
   target: RepeatableFaceRef;
@@ -26,9 +15,6 @@ export type FilletDetail = {
   span: ASTSourceSpan;
 };
 
-/**
- * Chamfer detail, including operation kind, target, offset, and span.
- */
 export type ChamferDetail = {
   kind: 'chamfer';
   target: RepeatableFaceRef;
@@ -36,9 +22,6 @@ export type ChamferDetail = {
   span: ASTSourceSpan;
 };
 
-/**
- * Draft detail, including operation kind, target, angle, and span.
- */
 export type DraftDetail = {
   kind: 'draft';
   target: RepeatableFaceRef;
@@ -46,9 +29,6 @@ export type DraftDetail = {
   span: ASTSourceSpan;
 };
 
-/**
- * Shell detail, including operation kind, target, thickness, open faces, and span.
- */
 export type ShellDetail = {
   kind: 'shell';
   target: string;
@@ -57,9 +37,6 @@ export type ShellDetail = {
   span: ASTSourceSpan;
 };
 
-/**
- * Thread detail, including operation kind, target, thread type, diameter, and pitch.
- */
 export type ThreadDetail = {
   kind: 'thread';
   target: string;
@@ -72,7 +49,4 @@ export type ThreadDetail = {
   span: ASTSourceSpan;
 };
 
-/**
- * Accepted values for thread direction are 'regular', 'clockwise', and 'counter_clockwise'.
- */
 export type ThreadDirection = 'regular' | 'clockwise' | 'counter_clockwise';

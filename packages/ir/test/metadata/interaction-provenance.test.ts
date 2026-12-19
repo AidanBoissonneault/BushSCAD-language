@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file interaction-provenance.test.ts
- * @purpose Tests interaction provenance behavior in the metadata in IR package.
- * @last-edited October 6, 2026
- */
-
 import {
   interactionId,
   renderedTargetsForEntity,

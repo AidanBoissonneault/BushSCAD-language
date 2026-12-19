@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file expressions.test.ts
- * @purpose Tests expressions behavior in the core in parser package.
- * @last-edited October 6, 2026
- */
-
 import type {
   ASTSourceSpan,
   CutOp,
@@ -17,7 +10,7 @@ import type {
 } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { parse } from '../../src/index.js';
-import { component } from '../fixtures/component-selectors.js';
+import { bodyStmt, part as component } from '../fixtures/part-selectors.js';
 import { faceChain } from '../fixtures/face-ref-format.js';
 import { parseOk } from '../fixtures/parse.js';
 
@@ -31,11 +24,10 @@ describe('parser — expressions', () => {
   it('parses arithmetic precedence', () => {
     const ast = parseOk('var x = 2 + 3 * 4;');
     const v = ast.statements[0] as VarDecl;
-    // 2 + (3*4) — top node should be binary +
     expect(v.value.kind).toBe('binary');
     if (v.value.kind === 'binary') {
       expect(v.value.op).toBe('+');
-      expect(v.value.right.kind).toBe('binary');
+      expect(v.value.right).toMatchObject({ kind: 'binary', op: '*' });
     }
   });
 
@@ -149,9 +141,9 @@ describe('parser — expressions', () => {
 
   it('reports unterminated templates and substitutions', () => {
     expect(parse('var x = `open', 'test.bscd').errors).not.toHaveLength(0);
-    expect(
-      parse('var x = `open ${width', 'test.bscd').errors,
-    ).not.toHaveLength(0);
+    expect(parse('var x = `open ${width', 'test.bscd').errors).not.toHaveLength(
+      0,
+    );
   });
 
   it('rejects template escapes that TypeScript rejects', () => {
@@ -164,22 +156,8 @@ describe('parser — expressions', () => {
 });
 
 /**
- * Returns the source data required by the current operation.
+ * Compare the exact source slice so adjacent tokens cannot silently leak into a span.
  */
 function sourceText(source: string, span: ASTSourceSpan): string {
   return source.slice(span.col - 1, span.endCol - 1);
-}
-
-/**
- * Builds the body data required by the current operation.
- */
-function bodyStmt<T>(
-  decl: { name: string; body: { statements: { kind: string }[] } },
-  kind: string,
-  index?: number,
-): T {
-  const matches = decl.body.statements.filter((stmt) => stmt.kind === kind);
-  const i = index ?? 0;
-  if (!matches[i]) throw new Error(`No ${kind}[${i}] in '${decl.name}'`);
-  return matches[i] as T;
 }

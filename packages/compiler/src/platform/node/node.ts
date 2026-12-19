@@ -11,6 +11,10 @@ export { previewFile } from '../../pipeline/previewFile.js';
 export { selectBuildOps } from '../../pipeline/previewFile.js';
 export { writeExportBuffers } from '../../exports/writeExportBuffers.js';
 export { getBridge } from './nodeOcct.js';
+export {
+  compareFiles,
+  ComparisonCompileError,
+} from '../../pipeline/compare-files.js';
 export type {
   CompileEntrypointMode,
   CompileFileOptions,

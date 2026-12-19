@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file scope-isolation.test.ts
- * @purpose Tests scope isolation behavior in the core in resolver package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { resolveErrors, resolveOk } from './test-support.js';
 

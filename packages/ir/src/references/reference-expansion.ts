@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file reference-expansion.ts
- * @purpose Provides reference expansion behavior for the references in IR package.
- * @last-edited October 6, 2026
- */
-
 import type {
   FaceRef,
   FaceRefList,
@@ -14,22 +7,13 @@ import type {
   SpatialRef,
 } from '../ast/expressions.js';
 
-/**
- * Expands grouped face-reference segments into concrete references.
- * Source selectors such as `@[body1, body2].[top, bottom]` are language sugar
- * over repeated existing operations. Keeping the Cartesian product here gives
- * every compiler layer the same ordering and semantics.
- */
+/** Every compiler layer must expand grouped selectors in the same Cartesian order. */
 export function expandFaceRef(ref: FaceRef): FaceRef[] {
   const chains = expandSegments(ref.chain);
   return chains.map((chain) => ({ ...ref, chain }));
 }
 
-/**
- * Expands either one face reference or an explicit selector list.
- * `[@a, @b].top` needs the list suffix applied before grouped segment
- * expansion, while a plain `@a.[top,bottom]` only needs group expansion.
- */
+/** Shared list suffixes can contain groups, so apply them before expansion. */
 export function expandRepeatableFaceRef(ref: RepeatableFaceRef): FaceRef[] {
   if (ref.kind === 'faceRef') return expandFaceRef(ref);
   return ref.items.flatMap((item) =>
@@ -37,11 +21,7 @@ export function expandRepeatableFaceRef(ref: RepeatableFaceRef): FaceRef[] {
   );
 }
 
-/**
- * Expands a placement-like reference without changing positional offsets.
- * Placement arrays repeat the surrounding operation, but each concrete
- * placement should preserve the original offset/radius/angle arguments.
- */
+/** Repeated placements share their offsets and angles but need independent anchors. */
 export function expandRepeatableSpatialRef(
   ref: RepeatableSpatialRef,
 ): SpatialRef[] {
@@ -52,9 +32,6 @@ export function expandRepeatableSpatialRef(
   return expandFaceRef(ref.anchor).map((anchor) => ({ ...ref, anchor }));
 }
 
-/**
- * Returns whether the input meets the `face ref list` condition.
- */
 export function isFaceRefList(ref: unknown): ref is FaceRefList {
   return (
     typeof ref === 'object' &&
@@ -63,15 +40,18 @@ export function isFaceRefList(ref: unknown): ref is FaceRefList {
   );
 }
 
-/**
- * Expands segments into its concrete entries.
- */
+/** Each branch owns its chain. Only groups need to copy the prefix for sibling results. */
 function expandSegments(segments: FaceRefSegment[]): FaceRefSegment[][] {
   let chains: FaceRefSegment[][] = [[]];
   for (const segment of segments) {
-    if (segment.kind === 'group') {
-      chains = chains.flatMap((chain) =>
-        segment.options.map((value, index): FaceRefSegment[] => [
+    if (segment.kind !== 'group') {
+      for (const chain of chains) chain.push(segment);
+      continue;
+    }
+    const expanded: FaceRefSegment[][] = [];
+    for (const chain of chains) {
+      segment.options.forEach((value, index) => {
+        expanded.push([
           ...chain,
           {
             kind: 'name',
@@ -79,11 +59,10 @@ function expandSegments(segments: FaceRefSegment[]): FaceRefSegment[][] {
             span: segment.memberSpans[index] ?? segment.span,
             expandedFrom: segment.delimiterSpan,
           },
-        ]),
-      );
-    } else {
-      chains = chains.map((chain) => [...chain, segment]);
+        ]);
+      });
     }
+    chains = expanded;
   }
   return chains;
 }

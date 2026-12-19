@@ -1,20 +1,10 @@
-/**
- * @author Aidan Boissonneault
- * @file interaction-ids.ts
- * @purpose Provides interaction ids behavior for the metadata in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { SourceSpan } from '../shared/ir-core.js';
 
-/**
- * Handles normalized file in the metadata flow.
- */
 function normalizedFile(file: string): string {
   return file.replace(/\\/g, '/');
 }
 
-/** Builds a deterministic identity component from a complete source span. */
+/** Slash direction must not change identity when a model moves between platforms. */
 export function interactionSpanKey(span: SourceSpan): string {
   return [
     normalizedFile(span.file),
@@ -25,11 +15,7 @@ export function interactionSpanKey(span: SourceSpan): string {
   ].join(':');
 }
 
-/**
- * Creates a readable stable ID without relying on evaluation or mesh order.
- * Generated instances remain stable through transport when their authored
- * range and evaluator-provided instance path remain unchanged.
- */
+/** Authored ranges and instance paths stay stable across changes in mesh order. */
 export function interactionId(
   category: string,
   entrypoint: string,

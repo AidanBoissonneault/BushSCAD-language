@@ -1,11 +1,7 @@
 import type { Expr, FaceRef, IRPlacement, PosRef } from '@bushscad/ir';
 import type { EvalCtx } from '../../core/eval-types.js';
 import { isFaceRefValue, isIRPlacement } from '../../core/eval-types.js';
-import {
-  countAuto,
-  exprContainsAuto,
-} from '../../core/eval-auto-expression-walk.js';
-import { uniqueFixedTerms } from '../../core/eval-auto-fixed-terms.js';
+import { autoDistribution } from '../../core/eval-auto-fixed-terms.js';
 import {
   evalResolvedSelection,
   type SelectionContext,
@@ -17,9 +13,7 @@ import {
 } from '../../references/eval-face-expressions.js';
 import type { EvalNumberExpression } from '../evaluation-contract.js';
 
-/**
- * Evaluates placement with the current evaluation context.
- */
+/** Aliases and inline geometry must resolve before a face can be linked to its owner. */
 export function resolvePlacement(
   ref: FaceRef | PosRef,
   ctx: EvalCtx,
@@ -49,23 +43,20 @@ export function resolvePlacement(
     faceRef: serializeFaceRef(resolvedRef, ctx),
     selection,
   };
-  if (faceRefRoot(resolvedRef) === 'origin') placement.workplane = ctx.workplane;
+  if (faceRefRoot(resolvedRef) === 'origin')
+    placement.workplane = ctx.workplane;
   if (resolvedRef.surfaceAngle !== undefined) {
     placement.surfaceAngleDeg = evalNumber(resolvedRef.surfaceAngle, ctx);
   }
   return placement;
 }
 
-/**
- * Handles spatial alias key in the expressions flow.
- */
+/** Alias keys use authored names so generated loop names cannot change lookup. */
 function spatialAliasKey(ref: FaceRef): string {
   return serializeFaceRefSegments(ref.chain, {} as EvalCtx, false);
 }
 
-/**
- * Evaluates pos to placement with the current evaluation context.
- */
+/** Copy the base placement before applying offsets so other alias users keep the original anchor. */
 export function resolvePositionPlacement(
   ref: PosRef,
   ctx: EvalCtx,
@@ -81,18 +72,13 @@ export function resolvePositionPlacement(
     const resolvedAnchor = materializeInlineObjectReference(ref.anchor, ctx);
     base = {
       faceRef: serializeFaceRef(resolvedAnchor, ctx),
-      selection: evalResolvedSelection(
-        resolvedAnchor,
-        ctx,
-        selectionContext,
-      ),
+      selection: evalResolvedSelection(resolvedAnchor, ctx, selectionContext),
     };
   } else {
-    base =
-      ctx.spatialAliases.get(spatialAliasKey(ref.anchor)) ?? {
-        faceRef: serializeFaceRef(ref.anchor, ctx),
-        selection: evalResolvedSelection(ref.anchor, ctx, selectionContext),
-      };
+    base = ctx.spatialAliases.get(spatialAliasKey(ref.anchor)) ?? {
+      faceRef: serializeFaceRef(ref.anchor, ctx),
+      selection: evalResolvedSelection(ref.anchor, ctx, selectionContext),
+    };
   }
   const p: IRPlacement = { ...base };
   if (!Array.isArray(ref.anchor) && faceRefRoot(ref.anchor) === 'origin') {
@@ -111,18 +97,12 @@ export function resolvePositionPlacement(
   return p;
 }
 
-/** Returns the first named segment, which identifies built-in placement roots. */
 function faceRefRoot(ref: FaceRef): string | null {
   const first = ref.chain.find((segment) => segment.kind === 'name');
   return first?.kind === 'name' ? first.value : null;
 }
 
-/**
- * Evaluates an x/y argument expression, resolving any `auto` against the given
- * axis. Inside a `within` loop the loop's plan supplies the value; otherwise,
- * in a parent-face context, the axis dimension is split among the `auto`s in
- * this expression.
- */
+/** A within loop supplies its own distribution. Only unplanned axes share the remaining parent dimension. */
 export function resolveAxisExpression(
   expr: Expr,
   axis: 'x' | 'y',
@@ -133,11 +113,11 @@ export function resolveAxisExpression(
   const prevAutoContext = ctx.autoContext;
   ctx.autoAxis = axis;
   let restoreContext = false;
-  if (!ctx.autoGroups && ctx.thisContext && exprContainsAuto(expr)) {
-    const k = countAuto(expr);
-    if (k > 0) {
+  if (!ctx.autoGroups && ctx.thisContext) {
+    const { count, terms } = autoDistribution(expr);
+    if (count) {
       const dim = axis === 'y' ? ctx.thisContext.height : ctx.thisContext.width;
-      const share = (dim - fixedTermsSum(expr, ctx, evalNumber)) / k;
+      const share = (dim - fixedTermsSum(terms, ctx, evalNumber)) / count;
       ctx.autoContext = { ...(ctx.autoContext ?? {}), [axis]: share };
       restoreContext = true;
     }
@@ -148,18 +128,14 @@ export function resolveAxisExpression(
   return value;
 }
 
-/**
- * Sums the non-`auto` inline offset terms for one expression.
- * Parent-face auto sizing must subtract fixed terms before distributing the
- * remaining axis length across auto occurrences.
- */
+/** An offset shared by several slots consumes space only once. */
 function fixedTermsSum(
-  e: Expr,
+  terms: ReturnType<typeof autoDistribution>['terms'],
   ctx: EvalCtx,
   evalNumber: EvalNumberExpression,
 ): number {
   let total = 0;
-  for (const term of uniqueFixedTerms(e)) {
+  for (const term of terms) {
     total += term.sign * evalNumber(term.expr, ctx);
   }
   return total;

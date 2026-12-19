@@ -1,15 +1,31 @@
-/**
- * @author Aidan Boissonneault
- * @file range-loop.test.ts
- * @purpose Tests range loop behavior in the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type { IRCut } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { evalErrorMessages, evalOk, opsOfKind } from './test-support.js';
 
 describe('range loop', () => {
+  it('keeps both loop bindings when enclosing scopes revisit a breakpoint', () => {
+    const result = evalOk(
+      `part p {
+      for row in range(2) {
+        for col in range(2) {
+          obj pin = cylinder(8, r: 2);
+        }
+      }
+    }`,
+      { cacheContextSpans: [{ file: 'test.bscd', line: 4 }] },
+    );
+    expect(
+      opsOfKind(result.program.ops, 'solidPrimitive').map(
+        (op) => op.cacheContext,
+      ),
+    ).toEqual([
+      { row: 0, col: 0 },
+      { row: 0, col: 1 },
+      { row: 1, col: 0 },
+      { row: 1, col: 1 },
+    ]);
+  });
+
   it.each(['0', '-1'])('rejects a non-positive step (%s)', (step) => {
     expect(
       evalErrorMessages(
@@ -101,7 +117,9 @@ part p {
 }`,
       { cacheContextSpans: [{ file: 'test.bscd', line: 3 }] },
     );
-    expect(opsOfKind(result.program.ops, 'solidPrimitive')[0]?.cacheContext).toMatchObject({
+    expect(
+      opsOfKind(result.program.ops, 'solidPrimitive')[0]?.cacheContext,
+    ).toMatchObject({
       width: 10,
     });
   });

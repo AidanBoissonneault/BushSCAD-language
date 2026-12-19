@@ -119,7 +119,7 @@ export type CompilerMetrics = {
  * 'exportDrawings'.
  */
 export type CompilerRequestKind =
-  'check' | 'preview' | 'export' | 'exportDrawings';
+  'check' | 'preview' | 'export' | 'exportDrawings' | 'compare';
 
 /**
  * Request to compiler, including operation kind, source file path, workspace root, entrypoint
@@ -142,6 +142,26 @@ export type CompilerRequest = {
   componentCacheMaxSizeMb?: number;
   automaticallyAssignCacheBreakpoints?: boolean;
   cacheBreakpoints?: readonly CacheBreakpoint[];
+  comparisonBase?: { filePath: string; rootPath: string } | null;
+  comparisonArtifactCache?: {
+    directory: string;
+    baseKey: string | null;
+    targetKey: string;
+  };
+};
+
+export type ComparisonDto = {
+  common: MeshDto[];
+  added: MeshDto[];
+  removed: MeshDto[];
+  volumes: {
+    base: number;
+    target: number;
+    common: number;
+    added: number;
+    removed: number;
+  };
+  tolerance: number;
 };
 
 /**
@@ -166,6 +186,7 @@ export type ServiceResponse =
       ok: true;
       program?: IRProgram;
       meshes?: MeshDto[];
+      comparison?: ComparisonDto;
       interaction?: InteractionSnapshot;
       drawings?: DrawingResult[];
       buffers?: BufferDto[];
@@ -217,4 +238,11 @@ export type CompilerPoolStatus =
  * Message for service accepts ServiceResponse, ServiceTraceMessage, and ServicePoolMessage.
  */
 export type ServiceMessage =
-  ServiceResponse | ServiceTraceMessage | ServicePoolMessage;
+  | ServiceResponse
+  | ServiceTraceMessage
+  | ServicePoolMessage
+  | {
+      kind: 'comparison-progress';
+      id: number;
+      phase: 'base' | 'target' | 'geometry';
+    };

@@ -1,14 +1,7 @@
-/**
- * @author Aidan Boissonneault
- * @file control-flow.test.ts
- * @purpose Tests control flow behavior in the core in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { ForStatement, IfStatement } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { parse } from '../../src/core/parser.js';
-import { component } from '../fixtures/component-selectors.js';
+import { bodyStmt, part as component } from '../fixtures/part-selectors.js';
 import { parseOk } from '../fixtures/parse.js';
 
 describe('parser — control flow', () => {
@@ -196,16 +189,3 @@ describe('parser — control flow', () => {
     expect(stmt.else).not.toBeNull();
   });
 });
-/**
- * Builds the body data required by the current operation.
- */
-function bodyStmt<T>(
-  decl: { name: string; body: { statements: { kind: string }[] } },
-  kind: string,
-  index?: number,
-): T {
-  const matches = decl.body.statements.filter((stmt) => stmt.kind === kind);
-  const i = index ?? 0;
-  if (!matches[i]) throw new Error(`No ${kind}[${i}] in '${decl.name}'`);
-  return matches[i] as T;
-}

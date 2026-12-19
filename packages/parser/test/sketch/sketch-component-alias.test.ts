@@ -1,22 +1,13 @@
-/**
- * @author Aidan Boissonneault
- * @file sketch-component-alias.test.ts
- * @purpose Tests sketch component alias behavior in the sketch in parser package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
-import { parse } from '../../src/core/parser.js';
+import { parseOk } from '../fixtures/parse.js';
 
 describe('sketch component aliases', () => {
   it('wraps each Boolean operand in its postfix alias', () => {
-    const result = parse(
+    const ast = parseOk(
       'sketch crossed = rect(60, 20) as horizontal + rect(20, 60) as vertical;',
-      'component-alias.bscd',
     );
 
-    expect(result.errors).toEqual([]);
-    const statement = result.ast.statements[0];
+    const statement = ast.statements[0];
     expect(statement?.kind).toBe('sketch');
     if (statement?.kind !== 'sketch') return;
     expect(statement.primitive).toMatchObject({
@@ -36,13 +27,11 @@ describe('sketch component aliases', () => {
   });
 
   it('accepts qualified component members in intersections', () => {
-    const result = parse(
+    const ast = parseOk(
       'fillet(@body.(horizontal.top, vertical.right)[0], 2);',
-      'qualified-intersection.bscd',
     );
 
-    expect(result.errors).toEqual([]);
-    const statement = result.ast.statements[0];
+    const statement = ast.statements[0];
     expect(statement?.kind).toBe('fillet');
     if (statement?.kind !== 'fillet') return;
     expect(statement.target.kind).toBe('faceRef');

@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-sketch-expression.ts
- * @purpose Parses sketch expression for the sketch in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { SketchPrimitive } from '@bushscad/ir';
 import type { Parser } from '../core/parser.js';
 import { parsePointTuple2 } from './parse-sketch-points.js';
@@ -14,11 +7,7 @@ import {
   parseAdvancedSketchCall,
 } from './parse-sketch-advanced.js';
 
-/**
- * Parses a sketch expression with left-associative add/subtract composition.
- * Sketch declarations need `+`, `-`, and local `at (x, y)` placement without
- * leaking those operators into normal numeric expression parsing.
- */
+/** Sketch addition and subtraction compose left to right independently of numeric precedence. */
 export function parseSketchExpression(p: Parser): SketchPrimitive {
   let left = parseSketchTerm(p);
 
@@ -37,25 +26,21 @@ export function parseSketchExpression(p: Parser): SketchPrimitive {
   return left;
 }
 
-/**
- * Parses sketch term from the supplied source into the sketch representation.
- */
+/** Placement and aliases bind to a single term before boolean composition. */
 function parseSketchTerm(p: Parser): SketchPrimitive {
   let primitive = parseSketchPrimary(p);
   while (p.check('AT', 'AS')) {
-    if (p.eat('AT')) {
-      const start = primitive.span;
+    if (p.advance().kind === 'AT') {
       const [x, y] = parsePointTuple2(p);
       primitive = {
         kind: 'sketchAt',
         primitive,
         x,
         y,
-        span: p.spanFrom(start),
+        span: p.spanFrom(primitive.span),
       };
       continue;
     }
-    p.expect('AS');
     const name = p.expect('IDENT', 'Expected sketch component name after as');
     primitive = {
       kind: 'sketchAlias',
@@ -68,9 +53,7 @@ function parseSketchTerm(p: Parser): SketchPrimitive {
   return primitive;
 }
 
-/**
- * Parses sketch primary from the supplied source into the sketch representation.
- */
+/** Recognize contextual calls before consuming an identifier as a sketch reference. */
 function parseSketchPrimary(p: Parser): SketchPrimitive {
   if (p.eat('LPAREN')) {
     const expr = parseSketchExpression(p);

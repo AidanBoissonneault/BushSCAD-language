@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file symmetric-extrude.test.ts
- * @purpose Tests symmetric extrude behavior in the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type { IRExtrude } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { evalOk, opsOfKind } from './test-support.js';

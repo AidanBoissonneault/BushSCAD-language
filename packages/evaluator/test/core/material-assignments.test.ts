@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file material-assignments.test.ts
- * @purpose Tests material assignments behavior in the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type { IRExtrude, MaterialContext } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { evalOk, opsOfKind } from './test-support.js';

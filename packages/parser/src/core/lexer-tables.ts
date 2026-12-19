@@ -1,13 +1,5 @@
-/**
- * @author Aidan Boissonneault
- * @file lexer-tables.ts
- * @purpose Provides lexer tables behavior for the core in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { TokenKind } from './token-types.js';
 
-/** Maps reserved source words to their parser token kinds. */
 export const KEYWORDS: Record<string, TokenKind> = {
   base_unit: 'BASE_UNIT',
   workplane: 'WORKPLANE',
@@ -102,7 +94,6 @@ export const KEYWORDS: Record<string, TokenKind> = {
   false: 'BOOL',
 };
 
-/** Maps unit suffixes recognized immediately after numeric literals. */
 export const UNIT_TOKENS: Record<string, TokenKind> = {
   mm: 'UNIT_MM',
   cm: 'UNIT_CM',
@@ -112,7 +103,6 @@ export const UNIT_TOKENS: Record<string, TokenKind> = {
   deg: 'UNIT_DEG',
 };
 
-/** Maps two-character operators before single-character tokenization runs. */
 export const TWO_CHAR_TOKENS: Record<string, TokenKind> = {
   '==': 'EQ',
   '!=': 'NEQ',
@@ -122,7 +112,6 @@ export const TWO_CHAR_TOKENS: Record<string, TokenKind> = {
   '||': 'OR',
 };
 
-/** Maps punctuation and single-character operators to token kinds. */
 export const SINGLE_CHAR_TOKENS: Record<string, TokenKind> = {
   '+': 'PLUS',
   '-': 'MINUS',

@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file compactPathPrimitiveSegments.test.ts
- * @purpose Tests compact path primitive segments behavior in the geometry in IR package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import {
   compactPathPrimitiveSegmentBases,

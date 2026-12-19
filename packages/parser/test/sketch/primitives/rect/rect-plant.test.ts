@@ -1,40 +1,9 @@
-/**
- * @author Aidan Boissonneault
- * @file rect-plant.test.ts
- * @purpose Tests rect plant behavior in the sketch in parser package.
- * @last-edited October 6, 2026
- */
-
-import type { RectPrimitive, RectSide, SketchDecl } from '@bushscad/ir';
+import type { RectSide, SketchDecl } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
-import { parse } from '../../../../src/index.js';
-import { parseOk } from '../../../fixtures/parse.js';
+import { parseOk, parseErrors } from '../../../fixtures/parse.js';
 
-/**
- * Handles parsed sketch in the sketch flow.
- */
 function parsedSketch(source: string): SketchDecl {
   return parseOk(source).statements[0] as SketchDecl;
-}
-
-/**
- * Handles underlying rectangle in the sketch flow.
- */
-function underlyingRectangle(sketch: SketchDecl): RectPrimitive {
-  let primitive = sketch.primitive;
-  while (primitive.kind === 'sketchAt') primitive = primitive.primitive;
-  expect(primitive.kind).toBe('rect');
-  if (primitive.kind !== 'rect') throw new Error('Expected a rectangle');
-  return primitive;
-}
-
-/**
- * Parses messages from the supplied source into the sketch representation.
- */
-function parseMessages(source: string): string[] {
-  return parse(source, 'rect-plant.test.bscd').errors.map(
-    ({ message }) => message,
-  );
 }
 
 describe('rectangle plant suffix', () => {
@@ -43,7 +12,7 @@ describe('rectangle plant suffix', () => {
     (side) => {
       const sketch = parsedSketch(`sketch plate = rect(40, 20) plant ${side};`);
 
-      expect(underlyingRectangle(sketch).plant).toBe(side);
+      expect(sketch.primitive).toMatchObject({ kind: 'rect', plant: side });
     },
   );
 
@@ -67,22 +36,22 @@ describe('rectangle plant suffix', () => {
   });
 
   it('rejects plant on a primitive without canonical sides', () => {
-    expect(parseMessages('sketch hole = circle(10) plant bottom;')).toContain(
+    expect(parseErrors('sketch hole = circle(10) plant bottom;')).toContain(
       'plant can only follow polygon sketches or select a rectangle side',
     );
   });
 
   it('rejects an unknown rectangle side', () => {
-    expect(parseMessages('sketch plate = rect(40, 20) plant front;')).toContain(
+    expect(parseErrors('sketch plate = rect(40, 20) plant front;')).toContain(
       "Invalid rectangle plant side 'front'. Expected: bottom, right, top, left",
     );
   });
 
   it('requires a rectangle side after the plant keyword', () => {
-    expect(parseMessages('sketch plate = rect(40, 20) plant;')).toEqual([
+    expect(parseErrors('sketch plate = rect(40, 20) plant;')).toEqual([
       'Rectangle plant requires one of: bottom, right, top, left',
     ]);
-    expect(parseMessages('sketch plate = rect(40, 20) plant circle;')).toEqual([
+    expect(parseErrors('sketch plate = rect(40, 20) plant circle;')).toEqual([
       'Rectangle plant requires one of: bottom, right, top, left',
     ]);
   });

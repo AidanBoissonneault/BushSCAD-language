@@ -1,11 +1,10 @@
 import type { Expr, FaceRef } from '@bushscad/ir';
 
-/** Mutable slots collected while parsing the shared pattern() call syntax. */
 export type PatternCallArgs = {
   target: string | null;
-  mode: 'linear' | 'radial';
-  modeProvided: boolean;
-  supplied: Set<string>;
+  mode: 'linear' | 'radial' | null;
+  /** Scalar spacing reserves both labels even though spacingY stays null. */
+  spacing: boolean;
   countX: Expr | null;
   countY: Expr | null;
   spacingX: Expr | null;

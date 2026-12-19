@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-solid-primitives.ts
- * @purpose Parses solid primitives for the geometry in parser package.
- * @last-edited October 6, 2026
- */
-
 import type {
   SolidPrimitiveArg,
   SolidPrimitiveName,
@@ -28,32 +21,13 @@ const SOLID_PRIMITIVE_NAMES = new Set<SolidPrimitiveName>([
   'polyhedron',
 ]);
 
-/**
- * Returns whether the input meets the `solid primitive name` condition.
- */
 export function isSolidPrimitiveName(
   value: string,
 ): value is SolidPrimitiveName {
   return SOLID_PRIMITIVE_NAMES.has(value as SolidPrimitiveName);
 }
 
-/**
- * Returns whether the input meets the `solid primitive start` condition.
- */
-export function isSolidPrimitiveStart(p: Parser): boolean {
-  return (
-    p.peek().kind === 'IDENT' &&
-    p.peek(1).kind === 'LPAREN' &&
-    isSolidPrimitiveName(p.peek().value)
-  );
-}
-
-/**
- * Parses a direct 3D primitive object operation.
- * Solid primitives are object-producing calls, not sketch expressions. Keeping
- * their parser separate prevents the generic function-call path from claiming
- * `obj body = cube(...)` before object operation dispatch can handle it.
- */
+/** Keep placement separate so its position in a mixed call cannot shift the dimension slots. */
 export function parseSolidPrimitiveOp(p: Parser): SolidPrimitiveOp {
   const start = p.peek().span;
   const primitiveToken = p.expect('IDENT');
@@ -70,7 +44,7 @@ export function parseSolidPrimitiveOp(p: Parser): SolidPrimitiveOp {
   while (!p.check('RPAREN', 'EOF')) {
     if (p.check('AT_SIGN')) {
       placement = p.parsePlacement();
-    } else if (p.isNamedArgToken(p.peek()) && p.peek(1).kind === 'COLON') {
+    } else if (p.peek(1).kind === 'COLON' && p.isNamedArgToken(p.peek())) {
       const name = p.advance();
       p.expect('COLON');
       const value = p.parseExpr();

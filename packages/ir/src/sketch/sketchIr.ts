@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file sketchIr.ts
- * @purpose Provides sketch IR behavior for the sketch in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { IRFontRef, SourceSpan } from '../shared/ir.js';
 import type { ConstraintKind } from '../ast/sketchAnnotations.js';
 import type {
@@ -14,9 +7,6 @@ import type {
 } from '../ast/sketchPrimitives.js';
 import { rectangleSideEndpoints } from './rectangleSides.js';
 
-/**
- * State for ir constraint, including status, dof, free names, and residual.
- */
 export type IRConstraintState = {
   status: 'fully-constrained' | 'underconstrained' | 'no-convergence';
   dof?: number;
@@ -24,7 +14,6 @@ export type IRConstraintState = {
   residual?: number;
 };
 
-/** Evaluated rectangle geometry plus any authored aliases for its four sides. */
 export type IRRectPrimitive = {
   kind: 'rect';
   width: number;
@@ -35,14 +24,12 @@ export type IRRectPrimitive = {
   dimensions?: IRSketchDimension[];
 };
 
-/** Evaluated compact circle with optional editor-facing dimensions. */
 export type IRCirclePrimitive = {
   kind: 'circle';
   diameter: number;
   dimensions?: IRSketchDimension[];
 };
 
-/** Evaluated axis-aligned ellipse with editor-facing driving dimensions. */
 export type IREllipsePrimitive = {
   kind: 'ellipse';
   width: number;
@@ -50,13 +37,6 @@ export type IREllipsePrimitive = {
   dimensions?: IRSketchDimension[];
 };
 
-/**
- * Primitive for ir accepts IRRectPrimitive, IRCirclePrimitive, IREllipsePrimitive, { kind:
- * 'roundrect'; width: number; height: number, { kind: 'triangle'; base: number; height: number
- * }, { kind: 'polygon'; points: [number, number][]; pla, { kind: 'profile'; segments:
- * IRProfileSegment[]; c, { kind: 'word'; text: string; size: number; font: , IRSketchBoolean,
- * IRSketchAlias, IRSketchAt, and IRSketchRef.
- */
 export type IRPrimitive =
   | IRRectPrimitive
   | IRCirclePrimitive
@@ -87,9 +67,6 @@ export type IRPrimitive =
   | IRSketchAt
   | IRSketchRef;
 
-/**
- * Ir sketch boolean, including operation kind, op, left, and right.
- */
 export type IRSketchBoolean = {
   kind: 'sketchBoolean';
   op: 'add' | 'subtract';
@@ -97,16 +74,13 @@ export type IRSketchBoolean = {
   right: IRPrimitive;
 };
 
-/** Evaluated sketch subtree retaining its authored component namespace. */
+/** A nested alias keeps its namespace so member paths remain selectable. */
 export type IRSketchAlias = {
   kind: 'sketchAlias';
   name: string;
   primitive: IRPrimitive;
 };
 
-/**
- * Ir sketch at, including operation kind, primitive, x, and y.
- */
 export type IRSketchAt = {
   kind: 'sketchAt';
   primitive: IRPrimitive;
@@ -114,22 +88,13 @@ export type IRSketchAt = {
   y: number;
 };
 
-/**
- * Ir sketch ref, including operation kind and name.
- */
 export type IRSketchRef = {
   kind: 'sketchRef';
   name: string;
 };
 
-/**
- * Ir profile segment accepts IRLineSegment, IRArcSegment, and IREllipseSegment.
- */
 export type IRProfileSegment = IRLineSegment | IRArcSegment | IREllipseSegment;
 
-/**
- * Metadata for ir wrap, including point geometry, probe mode, and options.
- */
 export type IRWrapMetadata = {
   points: [number, number][];
   mode: WrapMode;
@@ -140,9 +105,6 @@ export type IRWrapMetadata = {
   };
 };
 
-/**
- * Ir closed body, including identifier, name, segment names, loop ids, and excluded loop ids.
- */
 export type IRClosedBody = {
   id: string;
   name?: string;
@@ -159,9 +121,6 @@ export type IRProfileBodySelection = {
   bodyIds: string[];
 };
 
-/**
- * Ir sketch dimension, including name, probe mode, dimension, target, and property.
- */
 export type IRSketchDimension = {
   name?: string;
   mode: 'driving' | 'reference';
@@ -176,7 +135,6 @@ export type IRSketchDimension = {
   labelOffset?: number;
 };
 
-/** Evaluated persistent geometric or dimensional relationship for sketch UIs. */
 export type IRSketchConstraint = {
   name?: string;
   constraint: ConstraintKind;
@@ -189,9 +147,6 @@ export type IRSketchConstraint = {
   span: SourceSpan;
 };
 
-/**
- * Ir line segment, including operation kind, name, from, to, and plant.
- */
 export type IRLineSegment = {
   kind: 'line';
   name: string;
@@ -201,9 +156,6 @@ export type IRLineSegment = {
   construction?: boolean;
 };
 
-/**
- * Ir arc segment, including operation kind, name, from, to, and radius.
- */
 export type IRArcSegment = {
   kind: 'arc';
   name: string;
@@ -214,7 +166,7 @@ export type IRArcSegment = {
   construction?: boolean;
 };
 
-/** Exact axis-aligned ellipse curve, either a full loop or a trimmed interval. */
+/** Coincident endpoints alone cannot distinguish a full ellipse from an empty trim. */
 export type IREllipseSegment = {
   kind: 'ellipse';
   name: string;
@@ -231,7 +183,6 @@ export type IREllipseSegment = {
 };
 
 /**
- * Finds or synthesizes the planted boundary line of a sketch primitive.
  * Compact rectangles do not store four explicit profile segments, while
  * placement and revolve code need the same directed-line anchor contract used
  * by path sketches. Translating through `sketchAt` keeps the returned midpoint
@@ -253,7 +204,7 @@ export function findPlantLineSegment(prim: IRPrimitive): IRLineSegment | null {
   return segment ? translatePlantLine(segment, prim.x, prim.y) : null;
 }
 
-/** Builds the canonical counterclockwise edge selected by a compact rectangle. */
+/** Counterclockwise ordering keeps the planted normal consistent with path sketches. */
 function plantedRectangleSide(prim: IRRectPrimitive): IRLineSegment | null {
   if (!prim.plant) return null;
   const [from, to] = rectangleSideEndpoints(
@@ -270,7 +221,7 @@ function plantedRectangleSide(prim: IRRectPrimitive): IRLineSegment | null {
   };
 }
 
-/** Returns a translated copy so nested placement never mutates stored IR. */
+/** Nested placements must leave the original profile coordinates intact. */
 function translatePlantLine(
   segment: IRLineSegment,
   x: number,

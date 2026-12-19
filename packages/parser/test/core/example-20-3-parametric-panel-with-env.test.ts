@@ -1,13 +1,6 @@
-/**
- * @author Aidan Boissonneault
- * @file example-20-3-parametric-panel-with-env.test.ts
- * @purpose Tests example 20 3 parametric panel with env behavior in the core in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { ForStatement, IfStatement } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
-import { component } from '../fixtures/component-selectors.js';
+import { bodyStmt, part as component } from '../fixtures/part-selectors.js';
 import { parseOk } from '../fixtures/parse.js';
 
 describe('spec example 20.3 — parametric panel with env grid', () => {
@@ -60,16 +53,3 @@ part panel {
     if (stmt.condition.kind === 'binary') expect(stmt.condition.op).toBe('==');
   });
 });
-/**
- * Builds the body data required by the current operation.
- */
-function bodyStmt<T>(
-  decl: { name: string; body: { statements: { kind: string }[] } },
-  kind: string,
-  index?: number,
-): T {
-  const matches = decl.body.statements.filter((stmt) => stmt.kind === kind);
-  const i = index ?? 0;
-  if (!matches[i]) throw new Error(`No ${kind}[${i}] in '${decl.name}'`);
-  return matches[i] as T;
-}

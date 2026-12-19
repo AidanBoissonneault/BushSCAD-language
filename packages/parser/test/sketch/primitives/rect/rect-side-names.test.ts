@@ -1,18 +1,7 @@
-/**
- * @author Aidan Boissonneault
- * @file rect-side-names.test.ts
- * @purpose Tests rect side names behavior in the sketch in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { SketchDecl } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
-import { parse } from '../../../../src/index.js';
-import { parseOk } from '../../../fixtures/parse.js';
+import { parseOk, parseErrors } from '../../../fixtures/parse.js';
 
-/**
- * Handles parsed rect in the sketch flow.
- */
 function parsedRect(source: string) {
   const ast = parseOk(source);
   const sketch = ast.statements[0] as SketchDecl;
@@ -21,15 +10,6 @@ function parsedRect(source: string) {
     throw new Error('Expected a rectangle primitive');
   }
   return sketch.primitive;
-}
-
-/**
- * Parses messages from the supplied source into the sketch representation.
- */
-function parseMessages(source: string): string[] {
-  return parse(source, 'rect-side-names.test.bscd').errors.map(
-    (error) => error.message,
-  );
 }
 
 describe('rectangle side names', () => {
@@ -63,13 +43,13 @@ sketch plate = rect(
 
   it('requires alias values to be bare identifiers', () => {
     expect(
-      parseMessages('sketch plate = rect(80, 40, bottom: edge_name + 1);'),
+      parseErrors('sketch plate = rect(80, 40, bottom: edge_name + 1);'),
     ).toContain("rect() argument 'bottom' must be a bare identifier");
   });
 
   it('rejects collisions between aliases and unchanged side names', () => {
     expect(
-      parseMessages('sketch plate = rect(80, 40, bottom: right);'),
+      parseErrors('sketch plate = rect(80, 40, bottom: right);'),
     ).toContain(
       "rect() side names must be unique; 'right' names both 'bottom' and 'right'",
     );
@@ -77,7 +57,7 @@ sketch plate = rect(
 
   it('rejects duplicate aliases on different sides', () => {
     expect(
-      parseMessages(
+      parseErrors(
         'sketch plate = rect(80, 40, bottom: mount_edge, top: mount_edge);',
       ),
     ).toContain(

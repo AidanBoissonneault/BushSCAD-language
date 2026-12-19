@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file part-boundaries.test.ts
- * @purpose Tests part boundaries behavior in the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type {
   IRDeclareShape,
   IRExtrude,
@@ -58,9 +51,8 @@ part lid {
 
   it('fillet/chamfer deferred within each part', () => {
     const { program } = evalOk(SRC);
-    // base_plate boundary, sketch, extrude, fillet; lid boundary, sketch, extrude, chamfer
     const kinds = program.ops.map((op) => op.kind);
-    // fillet comes after extrude within base_plate block
+    // A modifier needs its target solid before it can select edges.
     const extrudeIdx = kinds.indexOf('extrude');
     const filletIdx = kinds.indexOf('fillet');
     expect(filletIdx).toBeGreaterThan(extrudeIdx);

@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file interaction-sketch-instances.ts
- * @purpose Provides interaction sketch instances behavior for the metadata in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import {
   interactionId,
   type InteractionSketchDefinition,
@@ -15,66 +8,88 @@ import {
   type Workplane,
 } from '@bushscad/ir';
 import type { InteractionDeclarationSource } from './interaction-declarations.js';
-import { interactionDeclarationSource } from './interaction-declarations.js';
+
 import type { MutableInteractionEntity } from './interaction-entities.js';
 
-/**
- * Record of sketch, including definition and op.
- */
 type SketchRecord = {
   definition: InteractionSketchDefinition;
   op: IRSketch;
 };
 
-/** Builds reusable sketch definitions and all concrete evaluated placements. */
+/** The live symbol table loses sketches when an object reuses their name. */
+function indexSketchOwners(entities: readonly MutableInteractionEntity[]) {
+  const parts = new Map<string, string>();
+  const sketchIds = new Map<string, string[]>();
+  for (const entity of entities) {
+    if (entity.kind === 'part' && !parts.has(entity.name))
+      parts.set(entity.name, entity.id);
+    if (entity.kind !== 'sketch' || entity.ownerId === undefined) continue;
+    const key = scoped(entity.ownerId, entity.name);
+    const ids = sketchIds.get(key);
+    if (ids) ids.push(entity.id);
+    else sketchIds.set(key, [entity.id]);
+  }
+  const partId = (name: string) => parts.get(name) ?? 'unlinked-part:' + name;
+  return { partId, sketchIds };
+}
+
+/** Consumers can share one definition while placing it on different faces. */
 export function buildInteractionSketchInstances(
   entrypoint: string,
   ops: readonly IROp[],
   entities: readonly MutableInteractionEntity[],
-  declarations: readonly InteractionDeclarationSource[],
+  sourceFor: (span: IRSketch['span']) => InteractionDeclarationSource,
   workplane: Workplane,
 ): {
   definitions: InteractionSketchDefinition[];
   instances: InteractionSketchInstance[];
 } {
   const definitions = new Map<string, InteractionSketchDefinition>();
+  const repeatedIds = new Map<string, Set<string>>();
   const instances = new Map<string, InteractionSketchInstance>();
   const sketches = new Map<string, SketchRecord>();
+  const { partId, sketchIds } = indexSketchOwners(entities);
   let partName = '__default__';
-  let partEntityId = partId(entities, partName);
+  let partEntityId = partId(partName);
+
+  /** The same source can produce different profiles when loop parameters change. */
+  function definitionFor(op: IRSketch): InteractionSketchDefinition {
+    const source = sourceFor(op.span);
+    const entityIds = sketchIds.get(scoped(partEntityId, op.name)) ?? [];
+    const signature = primitiveHash(op.primitive);
+    const id = interactionId(
+      'sketch-definition',
+      entrypoint,
+      source.span,
+      'sketch',
+      signature,
+    );
+    const existing = definitions.get(id);
+    const definition: InteractionSketchDefinition = existing
+      ? {
+          ...existing,
+          entityIds: mergeSketchIds(existing, entityIds, repeatedIds),
+        }
+      : {
+          id,
+          entityIds,
+          name: op.name,
+          sourceSpan: source.span,
+          revision: 1,
+          primitive: op.primitive,
+        };
+    definitions.set(id, definition);
+    return definition;
+  }
 
   for (const op of ops) {
     if (op.kind === 'part') {
       partName = op.name;
-      partEntityId = partId(entities, partName);
+      partEntityId = partId(partName);
       continue;
     }
     if (op.kind === 'sketch') {
-      const source = interactionDeclarationSource(op.span, declarations);
-      const entityIds = sketchEntityIds(entities, op, partEntityId);
-      const signature = primitiveHash(op.primitive);
-      const id = interactionId(
-        'sketch-definition',
-        entrypoint,
-        source.span,
-        'sketch',
-        signature,
-      );
-      const existing = definitions.get(id);
-      const definition: InteractionSketchDefinition = existing
-        ? {
-            ...existing,
-            entityIds: [...new Set([...existing.entityIds, ...entityIds])],
-          }
-        : {
-            id,
-            entityIds,
-            name: op.name,
-            sourceSpan: source.span,
-            revision: 1,
-            primitive: op.primitive,
-          };
-      definitions.set(id, definition);
+      const definition = definitionFor(op);
       sketches.set(scoped(partName, op.name), { definition, op });
       continue;
     }
@@ -98,7 +113,7 @@ export function buildInteractionSketchInstances(
     const owner = key.slice(0, key.indexOf('\u0000'));
     addInstance(instances, entrypoint, sketch, {
       partName: owner,
-      partEntityId: partId(entities, owner),
+      partEntityId: partId(owner),
       sourceSpan: sketch.op.span,
       placement: sketch.op.placement,
       workplane,
@@ -112,17 +127,12 @@ export function buildInteractionSketchInstances(
   };
 }
 
-/**
- * Type used for input for instance.
- */
 type InstanceInput = Omit<
   InteractionSketchInstance,
   'id' | 'definitionId' | 'entityIds'
 >;
 
-/**
- * Adds instance to its owning collection.
- */
+/** Keep the first consumer when the fallback pass revisits its placement. */
 function addInstance(
   instances: Map<string, InteractionSketchInstance>,
   entrypoint: string,
@@ -150,9 +160,7 @@ function addInstance(
   });
 }
 
-/**
- * Handles sketch uses in the metadata flow.
- */
+/** Loft profiles need distinct offsets even without explicit placements. */
 function sketchUses(op: IROp): Array<{
   name: string;
   placement?: IRPlacement | null;
@@ -161,7 +169,6 @@ function sketchUses(op: IROp): Array<{
   switch (op.kind) {
     case 'extrude':
     case 'radial_extrude':
-      return [{ name: op.sketchName, placement: op.from }];
     case 'cut':
     case 'radial_cut':
     case 'sweep_cut':
@@ -181,9 +188,7 @@ function sketchUses(op: IROp): Array<{
   }
 }
 
-/**
- * Handles sketch unsupported reason in the metadata flow.
- */
+/** Planar overlays would misrepresent wrapped surfaces. */
 function sketchUnsupportedReason(
   sketch: IRSketch,
   consumer?: IROp,
@@ -198,47 +203,11 @@ function sketchUnsupportedReason(
     : undefined;
 }
 
-/**
- * Handles sketch entity ids in the metadata flow.
- */
-function sketchEntityIds(
-  entities: readonly MutableInteractionEntity[],
-  op: IRSketch,
-  ownerId: string,
-): string[] {
-  return entities
-    .filter(
-      (entity) =>
-        entity.kind === 'sketch' &&
-        entity.name === op.name &&
-        entity.ownerId === ownerId,
-    )
-    .map((entity) => entity.id);
-}
-
-/**
- * Handles part ID in the metadata flow.
- */
-function partId(
-  entities: readonly MutableInteractionEntity[],
-  name: string,
-): string {
-  return (
-    entities.find((entity) => entity.kind === 'part' && entity.name === name)
-      ?.id ?? `unlinked-part:${name}`
-  );
-}
-
-/**
- * Handles scoped in the metadata flow.
- */
 function scoped(partName: string, sketchName: string): string {
   return `${partName}\u0000${sketchName}`;
 }
 
-/**
- * Builds the primitive data required by the current operation.
- */
+/** Selections need reproducible identities across evaluations. */
 function primitiveHash(value: unknown): string {
   const text = typeof value === 'string' ? value : JSON.stringify(value);
   let hash = 2166136261;
@@ -247,4 +216,19 @@ function primitiveHash(value: unknown): string {
     hash = Math.imul(hash, 16777619);
   }
   return (hash >>> 0).toString(36);
+}
+/** Earlier placements must keep their original links. Share the membership
+ * index across iterations but snapshot its contents for each placement. */
+function mergeSketchIds(
+  existing: InteractionSketchDefinition,
+  incoming: string[],
+  repeatedIds: Map<string, Set<string>>,
+): string[] {
+  let ids = repeatedIds.get(existing.id);
+  if (!ids) {
+    ids = new Set(existing.entityIds);
+    repeatedIds.set(existing.id, ids);
+  }
+  for (const id of incoming) ids.add(id);
+  return [...ids];
 }

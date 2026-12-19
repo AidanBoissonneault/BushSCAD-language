@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file declarations.ts
- * @purpose Provides declarations behavior for the ast in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { ASTSourceSpan } from './sourceSpan.js';
 import type { Literal, Expr, FnCallExpr } from './expressions.js';
 import type { DrawingDecl } from './drawing.js';
@@ -12,7 +5,7 @@ import type { DetailStatement } from './details.js';
 import type { SurfaceDecl } from './surface.js';
 import type { SketchPlacement, SketchPrimitive } from './sketchPrimitives.js';
 import type { ObjectOperation } from './operations/object-operation.js';
-import type { PathPrimitive } from './operations/path/primitive.js';
+import type { PathPrimitive } from './operations/inputs.js';
 import type {
   AnchorDecl,
   MirrorStmt,
@@ -22,10 +15,8 @@ import type {
   RotateStatement,
   TransformStmt,
 } from './placement.js';
-import type { ComponentBody } from './control-flow.js';
-import type { FnDecl } from './statements/fn.js';
+import type { ComponentBody, FnDecl } from './control-flow.js';
 
-/** Root AST node produced by the parser. */
 export type Program = {
   kind: 'program';
   baseUnit: 'mm' | 'cm' | 'm' | 'in' | 'ft' | null;
@@ -34,7 +25,6 @@ export type Program = {
   span: ASTSourceSpan;
 };
 
-/** Top-level declarations accepted by a BushSCAD source file. */
 export type TopLevelStatement =
   | VarDecl
   | EnvDecl
@@ -68,9 +58,6 @@ export type TopLevelStatement =
   | DrawingDecl
   | JointDecl;
 
-/**
- * Var decl, including operation kind, name, display value, and span.
- */
 export type VarDecl = {
   kind: 'var';
   name: string;
@@ -78,9 +65,6 @@ export type VarDecl = {
   span: ASTSourceSpan;
 };
 
-/**
- * Env decl, including operation kind, name, fallback, and span.
- */
 export type EnvDecl = {
   kind: 'env';
   name: string;
@@ -88,9 +72,6 @@ export type EnvDecl = {
   span: ASTSourceSpan;
 };
 
-/**
- * Font import decl, including operation kind, name, path, resolved path, and fs path.
- */
 export type FontImportDecl = {
   kind: 'fontImport';
   name: string;
@@ -100,9 +81,6 @@ export type FontImportDecl = {
   span: ASTSourceSpan;
 };
 
-/**
- * Shape import decl, including operation kind, name, name span, path, and resolved path.
- */
 export type ShapeImportDecl = {
   kind: 'shapeImport';
   name: string;
@@ -113,9 +91,6 @@ export type ShapeImportDecl = {
   span: ASTSourceSpan;
 };
 
-/**
- * Heal decl, including operation kind, target, tolerance, and span.
- */
 export type HealDecl = {
   kind: 'heal';
   target?: string;
@@ -123,9 +98,6 @@ export type HealDecl = {
   span: ASTSourceSpan;
 };
 
-/**
- * Defeature decl, including operation kind, target, feature type, threshold, and span.
- */
 export type DefeatureDecl = {
   kind: 'defeature';
   target?: string;
@@ -134,9 +106,6 @@ export type DefeatureDecl = {
   span: ASTSourceSpan;
 };
 
-/**
- * Sketch decl, including operation kind, name, name span, primitive, and placement.
- */
 export type SketchDecl = {
   kind: 'sketch';
   name: string;
@@ -146,18 +115,12 @@ export type SketchDecl = {
   span: ASTSourceSpan;
 };
 
-/**
- * Use decl, including operation kind, library, and span.
- */
 export type UseDecl = {
   kind: 'use';
   library: string;
   span: ASTSourceSpan;
 };
 
-/**
- * Path decl, including operation kind, name, primitive, and span.
- */
 export type PathDecl = {
   kind: 'path';
   name: string;
@@ -165,9 +128,6 @@ export type PathDecl = {
   span: ASTSourceSpan;
 };
 
-/**
- * Obj decl, including operation kind, name, name span, operation, and anchors.
- */
 export type ObjDecl = {
   kind: 'obj';
   name: string;
@@ -177,16 +137,12 @@ export type ObjDecl = {
   span: ASTSourceSpan;
 };
 
-/** Anonymous object operation, including its operation and source span. */
 export type AnonymousObjDecl = {
   kind: 'anonymousObj';
   operation: ObjectOperation;
   span: ASTSourceSpan;
 };
 
-/**
- * Obj from call decl, including operation kind, name, name span, call, and span.
- */
 export type ObjFromCallDecl = {
   kind: 'objCall';
   name: string;
@@ -195,9 +151,6 @@ export type ObjFromCallDecl = {
   span: ASTSourceSpan;
 };
 
-/**
- * Ref part decl, including operation kind, name, name span, extends, and body.
- */
 export type RefPartDecl = {
   kind: 'refPart';
   name: string;
@@ -207,9 +160,6 @@ export type RefPartDecl = {
   span: ASTSourceSpan;
 };
 
-/**
- * Ref obj decl, including operation kind, name, name span, operation, and span.
- */
 export type RefObjDecl = {
   kind: 'refObj';
   name: string;
@@ -218,9 +168,6 @@ export type RefObjDecl = {
   span: ASTSourceSpan;
 };
 
-/**
- * Part decl, including operation kind, name, name span, body, and span.
- */
 export type PartDecl = {
   kind: 'part';
   name: string;
@@ -229,9 +176,6 @@ export type PartDecl = {
   span: ASTSourceSpan;
 };
 
-/**
- * Import decl, including operation kind, path, names, namespace, and resolved.
- */
 export type ImportDecl = {
   kind: 'import';
   path: string;
@@ -241,18 +185,12 @@ export type ImportDecl = {
   span: ASTSourceSpan;
 };
 
-/**
- * Export decl, including operation kind, statement, and span.
- */
 export type ExportDecl = {
   kind: 'export';
   statement: TopLevelStatement;
   span: ASTSourceSpan;
 };
 
-/**
- * Assert statement, including operation kind, condition, severity, message, and span.
- */
 export type AssertStatement = {
   kind: 'assert';
   condition: Expr;
@@ -261,20 +199,10 @@ export type AssertStatement = {
   span: ASTSourceSpan;
 };
 
-/**
- * Accepted values for fit kind are 'clearance', 'slip', 'press', 'interference', 'loose', and
- * 'tight'.
- */
 export type FitKind =
   'clearance' | 'slip' | 'press' | 'interference' | 'loose' | 'tight';
-/**
- * Accepted values for tolerance level are 'normal', 'tight', and 'loose'.
- */
 export type ToleranceLevel = 'normal' | 'tight' | 'loose';
 
-/**
- * Fit decl, including operation kind, fit kind, fit name, relation, and target name.
- */
 export type FitDecl = {
   kind: 'fit';
   fitKind: FitKind;
@@ -285,14 +213,8 @@ export type FitDecl = {
   span: ASTSourceSpan;
 };
 
-/**
- * Accepted values for joint type are 'fixed', 'revolute', 'slider', 'planar', and 'ball'.
- */
 export type JointType = 'fixed' | 'revolute' | 'slider' | 'planar' | 'ball';
 
-/**
- * Joint decl, including operation kind, name, side a, side b, and joint type.
- */
 export type JointDecl = {
   kind: 'joint';
   name: string;

@@ -1,39 +1,23 @@
-/**
- * @author Aidan Boissonneault
- * @file eval-program.ts
- * @purpose Evaluates program for the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
-import type { DrawingOutputIR, IRPartBoundary, Program } from '@bushscad/ir';
-
+import type { DrawingOutputIR, Program } from '@bushscad/ir';
 import { emptyMaterialContext } from '@bushscad/ir';
-
-import type { Deferred, EvalCtx } from './eval-types.js';
-
-import type { EvaluateOptions, EvaluateResult } from './eval-types.js';
-
+import type {
+  Deferred,
+  EvalCtx,
+  EvaluateOptions,
+  EvaluateResult,
+} from './eval-types.js';
 import { unitToMm } from '../expressions/eval-expressions.js';
-
 import { evalTopStmt } from './eval-top-stmt.js';
-import { captureScalarCacheContext, fresh } from './eval-context.js';
-import { evalObjOp } from '../geometry/eval-op-emission.js';
-
 import {
-  collectEnvNamesFromTopLevel,
-  registerTopLevelComponents,
-} from './eval-program-analysis.js';
+  annotateCacheContext,
+  cacheContextKey,
+  fresh,
+} from './eval-context.js';
+import { evalObjOp } from '../geometry/eval-op-emission.js';
+import { prepareProgram } from './eval-program-analysis.js';
 import { buildInteractionProvenance } from '../metadata/eval-interaction-provenance.js';
 
-// Top-level statement evaluation
-
-// Entry point
-
-/**
- * Evaluates a resolved AST into a flat IR program.
- * All loops, conditionals, and variables are fully unrolled — the result
- * contains only concrete IR ops.
- */
+/** Register forward references before emitting operations, then link selections only after all deferred operations are present. */
 export function evaluate(
   ast: Program,
   options: EvaluateOptions = {},
@@ -92,25 +76,11 @@ export function evaluate(
     fitDecls: new Map(),
     emitHardwareVisuals: options.showHardwareVisuals ?? true,
     cacheContextSpans: new Set(
-      (options.cacheContextSpans ?? []).map(({ file, line }) =>
-        cacheContextKey(file, line),
-      ),
+      (options.cacheContextSpans ?? []).map(cacheContextKey),
     ),
   };
 
-  const envNames = collectEnvNamesFromTopLevel(ast.statements);
-  for (const name of ctx.envOverrides.keys()) {
-    if (!envNames.has(name)) {
-      ctx.errors.push({
-        message: `Unknown env override '${name}'`,
-        span: { file: ast.span.file, line: ast.span.line, col: ast.span.col },
-      });
-    }
-  }
-
-  for (const stmt of ast.statements) {
-    registerTopLevelComponents(stmt, ctx);
-  }
+  prepareProgram(ast, ctx);
 
   const drawingOutputs: DrawingOutputIR[] = [];
   const topLevelDeferred: Deferred = [];
@@ -118,11 +88,10 @@ export function evaluate(
     evalTopStmt(stmt, ctx, drawingOutputs, topLevelDeferred);
   }
   for (const op of topLevelDeferred) ctx.ops.push(op);
-  attachTopLevelCacheContext(ctx);
+  annotateCacheContext(ctx.ops, 0, ctx);
 
-  const parts = ctx.ops
-    .filter((op): op is IRPartBoundary => op.kind === 'part')
-    .map((op) => op.name);
+  const parts: string[] = [];
+  for (const op of ctx.ops) if (op.kind === 'part') parts.push(op.name);
 
   return {
     program: {
@@ -140,26 +109,4 @@ export function evaluate(
     drawings: { drawings: drawingOutputs },
     errors: ctx.errors,
   };
-}
-
-/** Creates the stable source-location key shared by loop capture and breakpoints. */
-function cacheContextKey(file: string, line: number): string {
-  return `${file}\0${line}`;
-}
-
-/** Adds visible scalar top-level values to conditional cache breakpoint operations. */
-function attachTopLevelCacheContext(ctx: EvalCtx): void {
-  if (ctx.cacheContextSpans.size === 0) return;
-  for (let index = 0; index < ctx.ops.length; index++) {
-    const operation = ctx.ops[index];
-    if (
-      !operation ||
-      operation.cacheContext ||
-      !ctx.cacheContextSpans.has(cacheContextKey(operation.span.file, operation.span.line))
-    )
-      continue;
-    const cacheContext = captureScalarCacheContext(ctx.values);
-    if (Object.keys(cacheContext).length > 0)
-      ctx.ops[index] = { ...operation, cacheContext };
-  }
 }

@@ -1,31 +1,9 @@
-/**
- * @author Aidan Boissonneault
- * @file spatial-polar-overload.test.ts
- * @purpose Tests spatial polar overload behavior in the geometry in parser package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import type { FaceRef, PartDecl, PlaceStatement, PosRef } from '@bushscad/ir';
-import { parse } from '../../src/core/parser.js';
-
-/**
- * Parses ok from the supplied source into the geometry representation.
- */
-function parseOk(source: string): PartDecl {
-  const result = parse(source, 'spatial-polar-overload.bscd');
-  expect(result.errors).toEqual([]);
-  return result.ast.statements[0] as PartDecl;
-}
-
-/**
- * Handles place target in the geometry flow.
- */
+import { parsePart } from '../fixtures/parse.js';
+import { bodyStmt } from '../fixtures/part-selectors.js';
 function placeTarget(part: PartDecl, index = 0): PosRef {
-  const places = part.body.statements.filter(
-    (stmt): stmt is PlaceStatement => stmt.kind === 'place',
-  );
-  const target = places[index]?.target;
+  const target = bodyStmt<PlaceStatement>(part, 'place', index).target;
   if (!target || target.kind !== 'pos') throw new Error('expected pos target');
   return target;
 }
@@ -37,7 +15,7 @@ function anchorFace(target: PosRef): FaceRef {
 
 describe('spatial reference offsets', () => {
   it('parses Cartesian and polar offsets on work-origin directions', () => {
-    const part = parseOk(`
+    const part = parsePart(`
 part p {
   place(child, @origin.top(x: 3, y: -4));
   place(child, @origin.left(5, 45deg));
@@ -63,7 +41,7 @@ part p {
   });
 
   it('parses center alias positional arguments as x and y', () => {
-    const part = parseOk(`
+    const part = parsePart(`
 part p {
   sketch base = rect(1, 1);
   obj base = extrude(base, 1);
@@ -79,7 +57,7 @@ part p {
   });
 
   it('keeps non-center positional spatial arguments as x and y', () => {
-    const part = parseOk(`
+    const part = parsePart(`
 part p {
   sketch base = rect(1, 1);
   obj base = extrude(base, 1);
@@ -94,7 +72,7 @@ part p {
   });
 
   it('parses direct center positional arguments as x and y', () => {
-    const part = parseOk(`
+    const part = parsePart(`
 part p {
   sketch base = rect(1, 1);
   obj base = extrude(base, 1);
@@ -111,7 +89,7 @@ part p {
   });
 
   it('keeps polar offsets available through named arguments', () => {
-    const part = parseOk(`
+    const part = parsePart(`
 part p {
   sketch base = rect(1, 1);
   obj base = extrude(base, 1);
@@ -126,7 +104,7 @@ part p {
   });
 
   it('accepts unlabeled polar offsets on center anchors', () => {
-    const part = parseOk(`
+    const part = parsePart(`
 part p {
   sketch base = rect(1, 1);
   obj base = extrude(base, 1);
@@ -141,7 +119,7 @@ part p {
   });
 
   it('accepts positional polar and surface offsets without labels', () => {
-    const part = parseOk(`
+    const part = parsePart(`
 part p {
   sketch base = rect(1, 1);
   obj base = extrude(base, 1);

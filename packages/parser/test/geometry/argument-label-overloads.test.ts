@@ -32,3 +32,26 @@ describe('argument label overloads', () => {
     });
   });
 });
+
+it('distinguishes placed sweep tools from cuts with an extent', () => {
+  const result = parse(
+    'obj a = cut(sweep(profile along rail, fixed), @body.top); obj b = cut(sweep(profile along rail, fixed), through body);',
+    'test.bscd',
+  );
+  expect(result.errors).toEqual([]);
+  expect(result.ast.statements).toMatchObject([
+    {
+      operation: {
+        kind: 'solid_cut',
+        tool: { operation: { kind: 'sweep', orientation: 'fixed' } },
+      },
+    },
+    {
+      operation: {
+        kind: 'sweep_cut',
+        orientation: 'fixed',
+        through: { name: 'body' },
+      },
+    },
+  ]);
+});

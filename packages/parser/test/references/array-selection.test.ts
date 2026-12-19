@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file array-selection.test.ts
- * @purpose Tests array selection behavior in the references in parser package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import type {
   FaceRefList,
@@ -15,28 +8,8 @@ import type {
   PathSketchPrimitive,
   SketchDecl,
 } from '@bushscad/ir';
-import { parse } from '../../src/core/parser.js';
-
-/**
- * Parses ok from the supplied source into the references representation.
- */
-function parseOk(source: string): ReturnType<typeof parse>['ast'] {
-  const result = parse(source, 'array-selection.test.bscd');
-  expect(
-    result.errors,
-    `parse errors: ${result.errors.map((error) => error.message).join(', ')}`,
-  ).toHaveLength(0);
-  return result.ast;
-}
-
-/**
- * Parses errors from the supplied source into the references representation.
- */
-function parseErrors(source: string): string[] {
-  return parse(source, 'array-selection.test.bscd').errors.map(
-    (error) => error.message,
-  );
-}
+import { parseOk, parseErrors } from '../fixtures/parse.js';
+import { parse } from '../../src/index.js';
 
 describe('array selectors', () => {
   it('parses grouped @ roots and grouped suffixes', () => {
@@ -201,4 +174,25 @@ part p {
     const loft = obj.operation as LoftOp;
     expect(loft.sketches[0]?.kind).toBe('sketchList');
   });
+});
+
+it('resumes a malformed intersection at the next selector without losing the next statement', () => {
+  const { ast, errors } = parse(
+    'fillet([@body.(2,3), @other.top].edges,2); var next = 7;',
+    'test.bscd',
+  );
+  expect(errors[0].message).toBe('Expected first named edge in intersection');
+  expect(ast.statements).toMatchObject([
+    {
+      kind: 'fillet',
+      target: {
+        kind: 'faceRefList',
+        items: [
+          { kind: 'faceRef' },
+          { chain: [{ value: 'other' }, { value: 'top' }] },
+        ],
+      },
+    },
+    { kind: 'var', name: 'next' },
+  ]);
 });

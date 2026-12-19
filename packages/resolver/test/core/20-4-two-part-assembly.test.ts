@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file 20-4-two-part-assembly.test.ts
- * @purpose Tests 20 4 two part assembly behavior in the core in resolver package.
- * @last-edited October 6, 2026
- */
-
 import { describe, it } from 'vitest';
 import { resolveOk } from './test-support.js';
 

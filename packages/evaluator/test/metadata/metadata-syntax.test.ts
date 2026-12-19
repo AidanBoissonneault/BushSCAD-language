@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file metadata-syntax.test.ts
- * @purpose Tests metadata syntax behavior in the metadata in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import type {
   IRExtrude,

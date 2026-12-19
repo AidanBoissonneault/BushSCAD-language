@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file top-level-components.test.ts
- * @purpose Tests top level components behavior in the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type { IRAlignShape, IRExtrude, IRFillet } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import {

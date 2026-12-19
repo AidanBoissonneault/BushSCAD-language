@@ -1,15 +1,7 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-inputs.ts
- * @purpose Parses inputs for the objects in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { ObjectInput, PathInput, SketchInput } from '@bushscad/ir';
 import type { Parser } from '../core/parser.js';
 import { parseSketchExpression } from '../sketch/parse-sketch-expression.js';
 import { parsePathPrimitive } from '../paths/parse-paths.js';
-import { parseSurfaceInput } from '../geometry/parse-surface.js';
 import { expectName } from '../expressions/parse-names.js';
 
 const SKETCH_STARTS = new Set([
@@ -23,12 +15,7 @@ const SKETCH_STARTS = new Set([
   'WORD',
 ]);
 
-/**
- * Parses a sketch operand that may be a declared sketch name or an inline
- * sketch expression.
- * M41 makes `extrude(profile, 5)` and `extrude(rect(10, 10), 5)` equivalent
- * from the caller's point of view while preserving a typed AST boundary.
- */
+/** Inline primitives and named bodies stay distinct until the resolver knows the sketch scope. */
 export function parseSketchInput(p: Parser): SketchInput {
   const start = p.peek().span;
   if (SKETCH_STARTS.has(p.peek().kind)) {
@@ -52,82 +39,60 @@ export function parseSketchInput(p: Parser): SketchInput {
   return { kind: 'namedSketch', name: name.value, span: name.span };
 }
 
-/**
- * Parses sketch input list from the supplied source into the objects representation.
- */
+/** Only bodies of the same sketch can share one sketch lookup during evaluation. */
 function parseSketchInputList(p: Parser): SketchInput {
-  const start = p.peek().span;
-  p.expect('LBRACKET');
+  const start = p.expect('LBRACKET').span;
   const items: SketchInput[] = [];
   while (!p.check('RBRACKET', 'EOF')) {
     items.push(parseSketchInput(p));
     p.eat('COMMA');
   }
   p.expect('RBRACKET');
-  if (items.length === 0) {
-    p.addError(
-      'Sketch input arrays must contain at least one sketch',
-      p.spanFrom(start),
-    );
+  const span = p.spanFrom(start);
+  if (!items.length)
+    p.addError('Sketch input arrays must contain at least one sketch', span);
+  const first = items[0];
+  if (first?.kind === 'namedSketchBody' && first.sketchName) {
+    const bodyNames = new Array<string>(items.length);
+    bodyNames[0] = first.bodyName;
+    for (let i = 1; i < items.length; i++) {
+      const item = items[i];
+      if (
+        item.kind !== 'namedSketchBody' ||
+        item.sketchName !== first.sketchName
+      )
+        return { kind: 'sketchList', items, span };
+      bodyNames[i] = item.bodyName;
+    }
+    return {
+      kind: 'sketchBodyList',
+      sketchName: first.sketchName,
+      bodyNames,
+      span,
+    };
   }
-  const bodyList = sketchBodyList(items, p.spanFrom(start));
-  if (bodyList) return bodyList;
-  return { kind: 'sketchList', items, span: p.spanFrom(start) };
+  return { kind: 'sketchList', items, span };
 }
 
-/**
- * Handles sketch body list in the objects flow.
- */
-function sketchBodyList(
-  items: SketchInput[],
-  span: import('@bushscad/ir').ASTSourceSpan,
-): SketchInput | null {
-  if (!items.every((item) => item.kind === 'namedSketchBody')) return null;
-  const sketchName =
-    items[0]?.kind === 'namedSketchBody' ? items[0].sketchName : null;
-  if (!sketchName) return null;
-  if (
-    !items.every(
-      (item) =>
-        item.kind === 'namedSketchBody' && item.sketchName === sketchName,
-    )
-  ) {
-    return null;
-  }
-  return {
-    kind: 'sketchBodyList',
-    sketchName,
-    bodyNames: items.map((item) =>
-      item.kind === 'namedSketchBody' ? item.bodyName : '',
-    ),
-    span,
-  };
-}
-
-/**
- * Parses a path operand, accepting inline `polyline(...)` / `spline(...)`
- * primitives in places that historically required a path name.
- */
+/** A bare spline or polyline can still name a declared path. */
 export function parsePathInput(p: Parser): PathInput {
-  const start = p.peek().span;
+  const token = p.peek();
   if (
-    p.peek().kind === 'IDENT' &&
-    (p.peek().value === 'polyline' || p.peek().value === 'spline') &&
+    token.kind === 'IDENT' &&
+    (token.value === 'polyline' || token.value === 'spline') &&
     p.peek(1).kind === 'LPAREN'
   ) {
     return {
       kind: 'inlinePath',
       primitive: parsePathPrimitive(p),
-      span: p.spanFrom(start),
+      span: p.spanFrom(token.span),
     };
   }
   const name = expectName(p);
   return { kind: 'namedPath', name: name.value, span: name.span };
 }
 
-export { parseSurfaceInput };
-
-/** Builds a named object operand from the current identifier token. */
+/** Keep the name span so an unresolved cut operand points to the reference. */
 export function parseNamedObjectInput(p: Parser): ObjectInput {
   const name = p.expect('IDENT');
   return { kind: 'namedObject', name: name.value, span: name.span };

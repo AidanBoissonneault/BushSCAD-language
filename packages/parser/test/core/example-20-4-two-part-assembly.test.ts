@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file example-20-4-two-part-assembly.test.ts
- * @purpose Tests example 20 4 two part assembly behavior in the core in parser package.
- * @last-edited October 6, 2026
- */
-
 import type {
   CutOp,
   ExtrudeOp,

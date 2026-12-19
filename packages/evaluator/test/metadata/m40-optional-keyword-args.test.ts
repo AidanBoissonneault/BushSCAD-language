@@ -1,37 +1,10 @@
-/**
- * @author Aidan Boissonneault
- * @file m40-optional-keyword-args.test.ts
- * @purpose Tests m40 optional keyword args behavior in the metadata in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
-import { parse } from '@bushscad/parser';
-import { resolve } from '@bushscad/resolver';
 import type { IRCut } from '@bushscad/ir';
-import { evaluate } from '../../src/index.js';
-
-/**
- * Handles no files in the metadata flow.
- */
-const noFiles = () => null;
-
-/**
- * Evaluates ok with the current evaluation context.
- */
-function evalOk(source: string) {
-  const parsed = parse(source, 'm40.bscd');
-  expect(parsed.errors).toEqual([]);
-  const resolved = resolve(parsed.ast, 'm40.bscd', noFiles);
-  expect(resolved.errors).toEqual([]);
-  const evaluated = evaluate(resolved.ast);
-  expect(evaluated.errors).toEqual([]);
-  return evaluated.program;
-}
+import { evalOps } from '../core/test-support.js';
 
 describe('M40 optional keyword argument evaluation', () => {
   it('evaluates shorthand and mixed built-in value arguments', () => {
-    const program = evalOk(`
+    const ops = evalOps(`
 part p {
   sketch base = rect(width: 60, height: 40);
   obj base = extrude(base, depth: 10);
@@ -43,7 +16,7 @@ part p {
   }
 }`);
 
-    const cuts = program.ops.filter((op): op is IRCut => op.kind === 'cut');
+    const cuts = ops.filter((op): op is IRCut => op.kind === 'cut');
     expect(cuts).toHaveLength(3);
     expect(cuts[0]).toMatchObject({
       depth: 2,

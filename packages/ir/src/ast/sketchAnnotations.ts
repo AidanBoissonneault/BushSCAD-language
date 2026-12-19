@@ -1,14 +1,6 @@
-/**
- * @author Aidan Boissonneault
- * @file sketchAnnotations.ts
- * @purpose Provides sketch annotations behavior for the ast in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { Expr } from './expressions.js';
 import type { ASTSourceSpan } from './sourceSpan.js';
 
-/** Constraint kinds accepted by profile and path sketch annotations. */
 export type ConstraintKind =
   | 'horizontal'
   | 'vertical'
@@ -33,7 +25,6 @@ export type SketchDimensionAxis = 'x' | 'y';
 export type CompactSketchParameter = 'width' | 'height' | 'diameter' | 'radius';
 
 /**
- * Driving dimension written after a compact sketch declaration.
  * Compact primitives imply their topology, so their editable dimensions live
  * beside the declaration instead of expanding the primitive into a path.
  */
@@ -56,7 +47,6 @@ export type CompactSketchDimensionDecl = {
   span: ASTSourceSpan;
 };
 
-/** A geometric or dimensional constraint on a path segment or endpoint. */
 export type ConstraintDecl = {
   kind: 'constraint';
   /** Optional sketch-local scalar name for this dimension measurement. */
@@ -70,7 +60,6 @@ export type ConstraintDecl = {
   ref?: string;
   /** Optional Cartesian component for horizontal/vertical point distances. */
   axis?: SketchDimensionAxis;
-  /** Dimensional value expression. */
   value?: Expr;
   /** Label placement for persistent driving dimensions. */
   label?: [Expr, Expr];

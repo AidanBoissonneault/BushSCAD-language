@@ -1,16 +1,10 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-sketch-polygon.ts
- * @purpose Parses sketch polygon for the sketch in parser package.
- * @last-edited October 6, 2026
- */
-
 import type {
   Expr,
   PolygonPrimitive,
   SketchOrigin,
   SketchPlacement,
 } from '@bushscad/ir';
+import { parsePointTuple2 } from './parse-sketch-points.js';
 import type { Parser } from '../core/parser.js';
 import {
   isBareOriginToken,
@@ -18,79 +12,53 @@ import {
   parseOriginExpr,
 } from './parse-sketch-origin.js';
 
-/**
- * Parses the polygon sketch primitive.
- * Polygon has custom point-list syntax plus legacy placement/origin/plant
- * options, so keeping it separate keeps the primitive dispatcher small.
- */
+/** Polygon options can follow a plant marker directly after the point list. */
 export function parsePolygon(p: Parser): PolygonPrimitive {
   const start = p.advance().span;
   p.expect('LPAREN');
   p.expect('LBRACKET');
   const points: [Expr, Expr][] = [];
   while (!p.check('RBRACKET', 'EOF')) {
-    p.expect('LPAREN');
-    const x = p.parseExpr();
-    p.expect('COMMA');
-    const y = p.parseExpr();
-    p.expect('RPAREN');
-    points.push([x, y]);
+    points.push(parsePointTuple2(p));
     p.eat('COMMA');
   }
   p.expect('RBRACKET');
-  let plant = Boolean(p.eat('PLANT'));
-  let origin: SketchOrigin | undefined;
-  let placement: SketchPlacement | undefined;
-  while (p.eat('COMMA')) {
-    const parsed = parsePolygonTrailingArg(p);
-    if (parsed.kind === 'placement') placement = parsed.placement;
-    else if (parsed.kind === 'origin') origin = parsed.origin;
-    else if (parsed.kind === 'plant') plant = true;
-  }
+  const plant = Boolean(p.eat('PLANT'));
+  const options: PolygonOptions = { plant };
+  while (p.eat('COMMA')) parsePolygonOption(p, options);
   p.expect('RPAREN');
   return {
     kind: 'polygon',
     points,
-    plant,
-    origin,
-    placement,
+    plant: options.plant,
+    origin: options.origin,
+    placement: options.placement,
     span: p.spanFrom(start),
   };
 }
 
-/**
- * Polygon trailing arg is tagged by kind: 'placement' carries placement, 'origin' carries
- * origin, 'plant', and 'ignored'.
- */
-type PolygonTrailingArg =
-  | { kind: 'placement'; placement: SketchPlacement }
-  | { kind: 'origin'; origin: SketchOrigin }
-  | { kind: 'plant' }
-  | { kind: 'ignored' };
+type PolygonOptions = {
+  plant: boolean;
+  origin?: SketchOrigin;
+  placement?: SketchPlacement;
+};
 
-/**
- * Parses polygon trailing arg from the supplied source into the sketch representation.
- */
-function parsePolygonTrailingArg(p: Parser): PolygonTrailingArg {
+/** The last valid origin wins. Invalid labels must not erase an earlier choice. */
+function parsePolygonOption(p: Parser, options: PolygonOptions): void {
   if (p.check('AT_SIGN')) {
-    return {
-      kind: 'placement',
-      placement: { mode: 'on', face: p.parseSpatialRef() },
-    };
+    options.placement = { mode: 'on', face: p.parseSpatialRef() };
+    return;
   }
-  if (isBareOriginToken(p))
-    return { kind: 'origin', origin: parseBareOrigin(p) };
-  const arg = p.parseNamedExprArg();
-  if (arg) {
-    const [argName, val] = arg;
-    if (argName === 'origin') {
-      const origin = parseOriginExpr(p, 'polygon', val);
-      return origin ? { kind: 'origin', origin } : { kind: 'ignored' };
-    }
-    p.addError(`polygon() does not accept argument '${argName}'`, val.span);
-    return { kind: 'ignored' };
+  if (isBareOriginToken(p)) {
+    options.origin = parseBareOrigin(p);
+    return;
   }
-  if (p.eat('PLANT')) return { kind: 'plant' };
-  p.parseExpr();
-  return { kind: 'ignored' };
+  const named = p.parseNamedExprArg();
+  if (named) {
+    const [name, value] = named;
+    if (name === 'origin')
+      options.origin = parseOriginExpr(p, 'polygon', value) ?? options.origin;
+    else p.addError(`polygon() does not accept argument '${name}'`, value.span);
+  } else if (p.eat('PLANT')) options.plant = true;
+  else p.parseExpr();
 }

@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file timeline.ts
- * @purpose Provides timeline behavior for the metadata in IR package.
- * @last-edited October 6, 2026
- */
-
 import type {
   CompileError,
   IRProgram,
@@ -12,7 +5,7 @@ import type {
   ValidationResult,
 } from '../shared/ir.js';
 import { buildTimelineSteps } from './timeline-steps.js';
-import type { TimelineIcon, TimelineStep } from './timeline-types.js';
+import { timelineOperationName, timelineSpanKey, type TimelineStep } from './timeline-types.js';
 
 export type {
   EditableTimelineParam,
@@ -24,38 +17,54 @@ export {
   buildTimelineSteps,
   timelineObjectsTouchedBy,
 } from './timeline-steps.js';
-export { TIMELINE_FA_ICON, timelineSpanKey } from './timeline-types.js';
+export { TIMELINE_FA_ICON, timelineOperationName, timelineSpanKey } from './timeline-types.js';
 
-/** Groups IR operations into collapsed timeline steps with diagnostics. */
+/** Repeated loop operations share a timeline row and a single set of line diagnostics. */
 export function groupOpsToTimelineSteps(
   ir: IRProgram,
   errors: CompileError[],
   validations: ValidationResult[] = [],
 ): TimelineStep[] {
-  const steps = collapseLoopSteps(buildTimelineSteps(ir));
+  const steps: TimelineStep[] = [];
+  for (const step of buildTimelineSteps(ir)) appendCollapsedStep(steps, step);
   for (const step of steps) {
-    step.errors = errors.filter((error) => sameLine(error.span, step.span));
-    step.validations = validations.filter(
-      (result) => !result.passed && sameLine(result.span, step.span),
-    );
+    if (step.loopCount > 1) step.label = `${step.label} ×${step.loopCount}`;
   }
+  if (errors.length || validations.length) attachDiagnostics(steps, errors, validations);
   return steps;
 }
 
-/**
- * Handles collapse loop steps in the metadata flow.
- */
-function collapseLoopSteps(steps: TimelineStep[]): TimelineStep[] {
-  const collapsed: TimelineStep[] = [];
-  for (const step of steps) appendCollapsedStep(collapsed, step);
-  for (const step of collapsed)
-    if (step.loopCount > 1) step.label = `${step.label} ×${step.loopCount}`;
-  return collapsed;
+/** Multiple steps can share a line but each owns its mutable diagnostics. */
+function attachDiagnostics(
+  steps: TimelineStep[],
+  errors: CompileError[],
+  validations: ValidationResult[],
+): void {
+  const byLine = new Map<string, Pick<TimelineStep, 'errors' | 'validations'>>();
+  function diagnosticsFor(span: SourceSpan) {
+    const key = timelineSpanKey(span);
+    let group = byLine.get(key);
+    if (!group) {
+      group = { errors: [], validations: [] };
+      byLine.set(key, group);
+    }
+    return group;
+  }
+
+  for (const error of errors) diagnosticsFor(error.span).errors.push(error);
+  for (const result of validations) {
+    if (!result.passed) diagnosticsFor(result.span).validations.push(result);
+  }
+  if (!byLine.size) return;
+  for (const step of steps) {
+    const group = byLine.get(step.spanKey);
+    if (!group) continue;
+    step.errors = group.errors.slice();
+    step.validations = group.validations.slice();
+  }
 }
 
-/**
- * Merges a repeated feature step into its adjacent loop group when possible.
- */
+/** Only adjacent features may collapse without changing rollback order. */
 function appendCollapsedStep(
   collapsed: TimelineStep[],
   step: TimelineStep,
@@ -76,34 +85,7 @@ function appendCollapsedStep(
     if (!previous.objs.includes(object)) previous.objs.push(object);
 }
 
-/**
- * Checks whether the supplied line values are equivalent.
- */
-function sameLine(left: SourceSpan, right: SourceSpan): boolean {
-  return left.file === right.file && left.line === right.line;
-}
-
-const OPERATION_NAMES: Record<TimelineIcon, string> = {
-  extrude: 'Extrude',
-  cut: 'Cut',
-  revolve: 'Revolve',
-  radial_extrude: 'Radial extrude',
-  radial_cut: 'Radial cut',
-  loft: 'Loft',
-  fillet: 'Fillet',
-  chamfer: 'Chamfer',
-  shell: 'Shell',
-  draft: 'Draft',
-  rotate: 'Rotate',
-  part: 'Part',
-};
-
-/** Returns a stable operation title independent of generated identifiers. */
-export function timelineOperationName(icon: TimelineIcon): string {
-  return OPERATION_NAMES[icon];
-}
-
-/** Formats a generated timeline identifier for compact presentation. */
+/** Generated instance suffixes would obscure the original object name. */
 export function readableTimelineName(value: string): string {
   return value
     .replace(/\s*(?:\u00d7|x)\d+\s*$/i, '')
@@ -112,7 +94,7 @@ export function readableTimelineName(value: string): string {
     .trim();
 }
 
-/** Selects the affected object name used below a timeline operation title. */
+/** Steps without a named object still need a target for the timeline subtitle. */
 export function timelineTargetName(step: TimelineStep): string {
   if (step.kind === 'part-boundary') return step.partName || step.label;
   const objectName = step.objs.at(-1);
@@ -124,7 +106,7 @@ export function timelineTargetName(step: TimelineStep): string {
   return label || step.partName || 'Model';
 }
 
-/** Maps persisted latest state onto the explicit visual endpoint. */
+/** The saved latest sentinel needs a position beyond the last editable step. */
 export function timelineDisplayPosition(
   cursorIndex: number,
   stepCount: number,
@@ -132,7 +114,7 @@ export function timelineDisplayPosition(
   return cursorIndex < 0 ? stepCount : Math.min(cursorIndex, stepCount);
 }
 
-/** Maps the explicit visual endpoint back to persisted latest state. */
+/** Persist latest independently of how many steps future edits add. */
 export function timelineStoredCursor(
   position: number,
   stepCount: number,
@@ -140,7 +122,7 @@ export function timelineStoredCursor(
   return position >= stepCount ? -1 : Math.max(0, position);
 }
 
-/** Finds the nearest step-or-latest center for pointer scrubbing. */
+/** Pointer scrubbing must handle unequal distances between step centers. */
 export function nearestTimelinePosition(
   pointerX: number,
   centers: readonly number[],
@@ -157,7 +139,7 @@ export function nearestTimelinePosition(
   return nearest;
 }
 
-/** Explains why a detail step cannot cross another model dependency. */
+/** Moving details across part boundaries or shared objects can change the model. */
 export function timelineReorderBlockReason(
   steps: TimelineStep[],
   fromIndex: number,
@@ -183,7 +165,7 @@ export function timelineReorderBlockReason(
   return null;
 }
 
-/** Returns full source lines belonging only to steps after a rollback point. */
+/** Rollback hides later operations and the sketches paired with them in the active file. */
 export function excludedTimelineSourceSpans(
   program: IRProgram | null,
   steps: readonly TimelineStep[],
@@ -205,9 +187,6 @@ export function excludedTimelineSourceSpans(
   );
 }
 
-/**
- * Adds whole line span to its owning collection.
- */
 function addWholeLineSpan(
   spans: Map<string, SourceSpan>,
   source: SourceSpan,
@@ -223,9 +202,6 @@ function addWholeLineSpan(
   spans.set(`${span.line}:${span.endLine}`, span);
 }
 
-/**
- * Normalizes path into the canonical form.
- */
 function normalizePath(path: string): string {
   return path.replace(/\\/g, '/').toLowerCase();
 }

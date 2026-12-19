@@ -1,38 +1,26 @@
-/**
- * @author Aidan Boissonneault
- * @file sketchPrimitiveTraversal.ts
- * @purpose Provides sketch primitive traversal behavior for the ast in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { SketchPrimitive } from './sketchPrimitives.js';
 
-/** Closed primitives that own deferred scalar dimension assignments. */
 export type CompactDimensionPrimitive = Extract<
   SketchPrimitive,
   { kind: 'rect' | 'circle' | 'ellipse' | 'roundrect' }
 >;
 
-/**
- * Unwraps sketch modifiers that preserve the authored primitive's members.
- * Source-aware features should see path labels through placement and transparent
- * unary modifiers without treating boolean or reference sketches as equivalent.
- */
+/** Placement and unary modifiers preserve member labels, but Boolean operations can change them. */
 export function unwrapTransparentSketchPrimitive(
   primitive: SketchPrimitive,
 ): SketchPrimitive {
-  if (
+  while (
     primitive.kind === 'sketchAt' ||
     primitive.kind === 'sketchConstruction' ||
     primitive.kind === 'sketchOffset' ||
     primitive.kind === 'sketchFillet'
   ) {
-    return unwrapTransparentSketchPrimitive(primitive.primitive);
+    primitive = primitive.primitive;
   }
   return primitive;
 }
 
-/** Finds the sole compact primitive eligible to own trailing dimensions. */
+/** Trailing dimensions are ambiguous when more than one primitive could own them. */
 export function soleCompactDimensionPrimitive(
   primitive: SketchPrimitive,
 ): CompactDimensionPrimitive | null {
@@ -40,32 +28,46 @@ export function soleCompactDimensionPrimitive(
   return primitives.length === 1 ? primitives[0] : null;
 }
 
-/** Collects compact dimension owners through placement, Boolean, and path nodes. */
+function ownsDimensions(node: SketchPrimitive): node is CompactDimensionPrimitive {
+  return (
+    node.kind === 'circle' ||
+    node.kind === 'rect' ||
+    node.kind === 'roundrect' ||
+    node.kind === 'ellipse'
+  );
+}
+
+/** Keep source order without copying every intermediate Boolean subtree. */
 export function compactDimensionPrimitives(
   primitive: SketchPrimitive,
 ): CompactDimensionPrimitive[] {
-  if (primitive.kind === 'sketchAt') {
-    return compactDimensionPrimitives(primitive.primitive);
+  if (ownsDimensions(primitive)) return [primitive];
+
+  const owners: CompactDimensionPrimitive[] = [];
+  const pending: SketchPrimitive[] = [primitive];
+  while (pending.length) {
+    const node = pending.pop()!;
+    switch (node.kind) {
+      case 'sketchAt':
+        pending.push(node.primitive);
+        break;
+      case 'sketchBoolean':
+        pending.push(node.right, node.left);
+        break;
+      case 'pathSketch':
+        for (let i = node.items.length - 1; i >= 0; i--) {
+          const item = node.items[i];
+          if (item.kind === 'primitive') pending.push(item.primitive);
+        }
+        break;
+      default:
+        if (ownsDimensions(node)) owners.push(node);
+    }
   }
-  if (primitive.kind === 'sketchBoolean') {
-    return [
-      ...compactDimensionPrimitives(primitive.left),
-      ...compactDimensionPrimitives(primitive.right),
-    ];
-  }
-  if (primitive.kind === 'pathSketch') {
-    return primitive.items.flatMap((item) =>
-      item.kind === 'primitive'
-        ? compactDimensionPrimitives(item.primitive)
-        : [],
-    );
-  }
-  return ['rect', 'circle', 'ellipse', 'roundrect'].includes(primitive.kind)
-    ? [primitive as CompactDimensionPrimitive]
-    : [];
+  return owners;
 }
 
-/** Tests one primitive-local side or scalar name used by compact dimensions. */
+/** Custom rectangle side names must resolve alongside the built-in dimension names. */
 export function compactDimensionPrimitiveOwnsReference(
   primitive: CompactDimensionPrimitive,
   reference: string,

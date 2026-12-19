@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file m19-advanced-geometry.test.ts
- * @purpose Tests m19 advanced geometry behavior in the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type {
   IRCut,
   IRExtrude,

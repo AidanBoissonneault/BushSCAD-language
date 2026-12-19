@@ -5,7 +5,8 @@
     "exports": {
         ".": "./src/index.ts",
         "./node": "./src/platform/node/node.ts",
-        "./paths": "./src/core/paths.ts"
+        "./paths": "./src/core/paths.ts",
+        "./runtime-identity": "./src/platform/node/fonts/font-runtime-identity.ts"
     },
     "scripts": {
         "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",

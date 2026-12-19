@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file profileRegions.ts
- * @purpose Provides profile regions behavior for the geometry in IR package.
- * @last-edited October 6, 2026
- */
-
 import type {
   IRArcSegment,
   IRClosedBody,
@@ -21,9 +14,6 @@ import { sampleEllipseSegment } from './ellipseGeometry.js';
 const EPS = 1e-7;
 const ARC_STEPS = 24;
 
-/**
- * Ir profile loop, including identifier, segments, segment names, sample points, and area.
- */
 export type IRProfileLoop = {
   id: string;
   segments: IRProfileSegment[];
@@ -32,17 +22,19 @@ export type IRProfileLoop = {
   area: number;
 };
 
-/**
- * Splits a solved profile into sequential closed loops.
- * Path sketches may contain more than one closed body. The evaluator and OCCT
- * bridge both need stable loop membership without reinterpreting source syntax.
- */
+/** The evaluator and bridge need stable body IDs even when construction lines interrupt a path. */
 export function detectProfileLoops(
   segments: IRProfileSegment[],
 ): IRProfileLoop[] {
-  const loops: IRProfileLoop[] = [];
+  return closedChains(segments).map(loopFromSegments);
+}
+
+/** Closure checks only need connectivity. Defer curve sampling until callers need loop areas. */
+function closedChains(segments: IRProfileSegment[]): IRProfileSegment[][] {
+  const loops: IRProfileSegment[][] = [];
   let current: IRProfileSegment[] = [];
-  for (const segment of segments.filter((item) => !item.construction)) {
+  for (const segment of segments) {
+    if (segment.construction) continue;
     if (
       current.length > 0 &&
       !pointsEqual(current[current.length - 1].to, segment.from)
@@ -51,14 +43,14 @@ export function detectProfileLoops(
     }
     current.push(segment);
     if (pointsEqual(current[0].from, segment.to)) {
-      loops.push(loopFromSegments(current, loops.length));
+      loops.push(current);
       current = [];
     }
   }
   return loops;
 }
 
-/** Returns true when every solid profile segment is part of a closed loop. */
+/** A circular profile can close even if its arcs were authored out of order. */
 export function profileSegmentsAreClosed(
   segments: IRProfileSegment[],
 ): boolean {
@@ -72,18 +64,14 @@ export function profileSegmentsAreClosed(
     return true;
   }
   return (
-    detectProfileLoops(segments).reduce(
-      (sum, loop) => sum + loop.segments.length,
+    closedChains(solidSegments).reduce(
+      (sum, chain) => sum + chain.length,
       0,
     ) === solidCount
   );
 }
 
-/**
- * Selects the smallest closed loop containing a point.
- * Nested regions should bind to the most specific body, matching common CAD
- * selection behavior when users click inside overlapping closed regions.
- */
+/** Nested outlines must select the smallest enclosing body, preserving source order on ties. */
 export function selectLoopContainingPoint(
   loops: IRProfileLoop[],
   point: [number, number],
@@ -95,7 +83,7 @@ export function selectLoopContainingPoint(
   );
 }
 
-/** Returns the solid profile segments selected by closed-body metadata. */
+/** Construction geometry remains available for references even when a body is excluded. */
 export function selectedProfileSegments(
   segments: IRProfileSegment[],
   bodies: IRClosedBody[] | undefined,
@@ -111,9 +99,6 @@ export function selectedProfileSegments(
   );
 }
 
-/**
- * Handles loop from segments in the geometry flow.
- */
 function loopFromSegments(
   segments: IRProfileSegment[],
   index: number,
@@ -121,16 +106,14 @@ function loopFromSegments(
   const samplePoints = sampleLoop(segments);
   return {
     id: `body_${index + 1}`,
-    segments: [...segments],
+    segments,
     segmentNames: segments.map((segment) => segment.name),
     samplePoints,
     area: signedArea2d(samplePoints),
   };
 }
 
-/**
- * Handles sample loop in the geometry flow.
- */
+/** Shared endpoints and the closing seam should contribute only once to the polygon. */
 function sampleLoop(segments: IRProfileSegment[]): [number, number][] {
   const points: [number, number][] = [];
   for (const segment of segments) {
@@ -155,9 +138,6 @@ function sampleLoop(segments: IRProfileSegment[]): [number, number][] {
   return points;
 }
 
-/**
- * Handles sample arc in the geometry flow.
- */
 function sampleArc(segment: IRArcSegment): [number, number][] {
   const center = profileArcCenter(segment);
   return sampleArcAroundCenter2d(
@@ -170,7 +150,7 @@ function sampleArc(segment: IRArcSegment): [number, number][] {
   );
 }
 
-/** Tests whether a point lies inside a 2D polygon using even-odd winding. */
+/** Half-open crossings avoid counting a shared vertex twice. */
 export function pointInPolygon2d(
   point: readonly [number, number],
   polygon: readonly (readonly [number, number])[],
@@ -190,11 +170,7 @@ export function pointInPolygon2d(
   return inside;
 }
 
-/**
- * Calculates the signed area of a sampled 2D polygon.
- * Profile loop detection and overlap-region partitioning both need consistent
- * polygon orientation and area measurements.
- */
+/** Preserve winding so loop partitioning can distinguish opposite orientations. */
 export function signedArea2d(points: [number, number][]): number {
   let area = 0;
   for (let i = 0; i < points.length; i++) {
@@ -205,9 +181,6 @@ export function signedArea2d(points: [number, number][]): number {
   return area / 2;
 }
 
-/**
- * Handles points equal in the geometry flow.
- */
 function pointsEqual(a: [number, number], b: [number, number]): boolean {
   return Math.abs(a[0] - b[0]) <= EPS && Math.abs(a[1] - b[1]) <= EPS;
 }

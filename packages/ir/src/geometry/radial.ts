@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file radial.ts
- * @purpose Provides radial behavior for the geometry in IR package.
- * @last-edited October 6, 2026
- */
-
 import type {
   IRFaceLabel,
   IRParamSpans,
@@ -13,15 +6,9 @@ import type {
   SourceSpan,
 } from '../shared/ir.js';
 
-/**
- * Ir revolve axis accepts 'x', 'y', 'z', and IRPlacement.
- */
 type IRRevolveAxis = 'x' | 'y' | 'z' | IRPlacement;
 
-/**
- * Ir radial curve accepts { kind: | 'natural' | 'linear' | 'ease' | 'ease-in and { kind:
- * 'cubic-bezier'; x1: number; y1: number; x2.
- */
+/** Sweep progression remaps t in [0, 1] using CSS cubic-bezier conventions. */
 export type IRRadialCurve =
   | {
       kind:
@@ -36,10 +23,7 @@ export type IRRadialCurve =
     }
   | { kind: 'cubic-bezier'; x1: number; y1: number; x2: number; y2: number };
 
-/**
- * Ir radial extent is tagged by kind: 'angle-length' carries angle deg, length mm, 'between'
- * carries a, b, and 'placement-bridge' carries from, to, guide path name.
- */
+/** Face labels can remain symbolic until the bridge can measure the built geometry. */
 export type IRRadialExtent =
   | { kind: 'angle-length'; angleDeg: number; lengthMm: number }
   | { kind: 'between'; a: IRFaceLabel; b: IRFaceLabel }
@@ -50,14 +34,8 @@ export type IRRadialExtent =
       guidePathName: string | null;
     };
 
-/**
- * Accepted values for ir radial direction are 'ccw' and 'cw'.
- */
 export type IRRadialDirection = 'ccw' | 'cw';
 
-/**
- * Ir radial extrude, including operation kind, obj name, sketch name, axis, and extent.
- */
 export type IRRadialExtrude = {
   kind: 'radial_extrude';
   objName: string;
@@ -77,9 +55,6 @@ export type IRRadialExtrude = {
   span: SourceSpan;
 };
 
-/**
- * Ir radial cut, including operation kind, obj name, sketch name, axis, and extent.
- */
 export type IRRadialCut = {
   kind: 'radial_cut';
   objName: string;

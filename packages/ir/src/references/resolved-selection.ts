@@ -1,17 +1,5 @@
-/**
- * @author Aidan Boissonneault
- * @file resolved-selection.ts
- * @purpose Provides resolved selection behavior for the references in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { ASTSourceSpan } from '../ast/sourceSpan.js';
 
-/**
- * Accepted values for resolved selector kind are 'bare-object', 'sketch-boundary', 'face',
- * 'face-point', 'face-perimeter', 'face-edges', 'named-edge', 'edge-intersection',
- * 'named-corner', 'object-perimeter', 'object-edges', and 'expanded-selection'.
- */
 export type ResolvedSelectorKind =
   | 'bare-object'
   | 'sketch-boundary'
@@ -26,38 +14,19 @@ export type ResolvedSelectorKind =
   | 'object-edges'
   | 'expanded-selection';
 
-/**
- * Accepted values for resolved topology kind are 'object', 'face', 'loop', 'edge', 'vertex', and
- * 'point'.
- */
 export type ResolvedTopologyKind =
-  | 'object'
-  | 'face'
-  | 'loop'
-  | 'edge'
-  | 'vertex'
-  | 'point';
+  'object' | 'face' | 'loop' | 'edge' | 'vertex' | 'point';
 
-/**
- * Resolved loop membership, including scope and includes.
- */
 export type ResolvedLoopMembership = {
   scope: 'face' | 'object';
   includes: 'outer-only' | 'outer-and-inner';
 };
 
-/**
- * Resolved selection source segment, including span and expanded from.
- */
 export type ResolvedSelectionSourceSegment = {
   span: ASTSourceSpan;
   expandedFrom?: ASTSourceSpan;
 };
 
-/**
- * Target for resolved selection, including identifier, display label, owner entity, selector
- * kind, and topology kind.
- */
 export type ResolvedSelectionTarget = {
   id: string;
   label: string;
@@ -93,7 +62,7 @@ export type ResolvedSelection = {
   sourceSpan: ASTSourceSpan;
 };
 
-/** Returns the topology category a concrete selector is required to realize. */
+/** Keep point, edge and loop requests distinct so consumers cannot widen them to faces. */
 export function topologyKindForSelector(
   kind: Exclude<ResolvedSelectorKind, 'expanded-selection'>,
 ): ResolvedTopologyKind {

@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-thread.ts
- * @purpose Parses thread for the statements in parser package.
- * @last-edited October 6, 2026
- */
-
 import type {
   ASTSourceSpan,
   Expr,
@@ -15,30 +8,62 @@ import type { Parser } from '../core/parser.js';
 import { tryParseNamedCallArg } from '../expressions/parse-call-arguments.js';
 import { parseObjectTargetName } from '../expressions/parse-names.js';
 
-/**
- * Thread params, including target, thread type, diameter, pitch, and length.
- */
-type ThreadParams = {
-  target: string | null;
-  threadType: 'external' | 'internal' | null;
-  diameter: Expr | null;
-  pitch: Expr | null;
-  length: Expr | null;
-  direction: ThreadDirection;
-  angle: Expr | null;
-  supplied: Set<ThreadArgSlot>;
-};
+type ThreadArgs = Partial<Omit<ThreadDetail, 'kind' | 'span'>>;
 
-type ThreadArgSlot =
-  | 'target'
-  | 'threadType'
-  | 'diameter'
-  | 'pitch'
-  | 'length'
-  | 'direction'
-  | 'angle';
+/** Keep partial calls usable by the editor while reporting missing arguments in signature order. */
+export function parseThread(p: Parser): ThreadDetail {
+  const start = p.advance().span;
+  p.expect('LPAREN', 'thread syntax is thread(target, type, d, pitch, ...)');
+  const args = parseThreadCallArgs(p);
+  p.expect('RPAREN');
+  if (args.target === undefined)
+    p.addError('Thread requires a target object', p.spanFrom(start));
+  if (args.threadType === undefined)
+    p.addError('Thread requires type external or internal', p.spanFrom(start));
+  if (args.diameter === undefined) {
+    p.addError('Thread requires diameter', p.spanFrom(start));
+    args.diameter = missingNumber(p, start);
+  }
+  if (args.pitch === undefined) {
+    p.addError('Thread requires pitch', p.spanFrom(start));
+    args.pitch = missingNumber(p, start);
+  }
+  p.requireSemi();
+  return {
+    kind: 'thread',
+    target: args.target ?? '',
+    threadType: args.threadType ?? 'external',
+    diameter: args.diameter,
+    pitch: args.pitch,
+    length: args.length ?? null,
+    direction: args.direction ?? 'regular',
+    angle: args.angle ?? null,
+    span: p.spanFrom(start),
+  };
+}
 
-const THREAD_POSITIONAL_SLOTS: readonly ThreadArgSlot[] = [
+/** Aliases reserve the same position. A later positional value fills the earliest unclaimed slot. */
+function parseThreadCallArgs(p: Parser): ThreadArgs {
+  const args: ThreadArgs = {};
+  let next = 0;
+  while (!p.check('RPAREN', 'EOF')) {
+    if (!tryParseNamedCallArg(p, 'thread', handlers, p, args)) {
+      while (next < slots.length && args[slots[next]] !== undefined) next++;
+      if (next < slots.length) readSlot(p, args, slots[next++], p.peek().span);
+      else {
+        const extra = p.parseExpr();
+        p.addError(
+          'thread() accepts at most 7 positional arguments',
+          extra.span,
+        );
+      }
+    }
+    if (!p.eat('COMMA')) break;
+  }
+  return args;
+}
+
+const slots = [
   'target',
   'threadType',
   'diameter',
@@ -46,158 +71,57 @@ const THREAD_POSITIONAL_SLOTS: readonly ThreadArgSlot[] = [
   'length',
   'direction',
   'angle',
-];
+] as const;
+type Slot = (typeof slots)[number];
+const named =
+  (slot: Slot) => (span: ASTSourceSpan, p: Parser, args: ThreadArgs) =>
+    readSlot(p, args, slot, span);
+const target = named('target'),
+  diameter = named('diameter'),
+  angle = named('angle'),
+  direction = named('direction');
+const handlers = {
+  target,
+  object: target,
+  type: named('threadType'),
+  d: diameter,
+  diameter,
+  pitch: named('pitch'),
+  length: named('length'),
+  angle,
+  degrees: angle,
+  direction,
+  handedness: direction,
+  hand: direction,
+  depth: (span: ASTSourceSpan, p: Parser) => parseRemovedThreadDepth(p, span),
+};
 
-/**
- * Parses thread modifiers into the existing AST shape.
- * Thread syntax now follows the same positional-with-keyword-overrides pattern
- * as other built-ins while preserving the evaluator-facing ThreadDetail shape.
- */
-export function parseThread(p: Parser): ThreadDetail {
-  const start = p.peek().span;
-  p.advance(); // THREAD
-  const params = defaultThreadParams();
-
-  p.expect('LPAREN', 'thread syntax is thread(target, type, d, pitch, ...)');
-  parseThreadCallArgs(p, params);
-  p.expect('RPAREN');
-
-  finalizeThreadParams(p, params, start);
-  p.requireSemi();
-  return {
-    kind: 'thread',
-    target: params.target!,
-    threadType: params.threadType!,
-    diameter: params.diameter!,
-    pitch: params.pitch!,
-    length: params.length,
-    direction: params.direction,
-    angle: params.angle,
-    span: p.spanFrom(start),
-  };
-}
-
-/**
- * Returns the default thread params used by this module.
- */
-function defaultThreadParams(): ThreadParams {
-  return {
-    target: null,
-    threadType: null,
-    diameter: null,
-    pitch: null,
-    length: null,
-    direction: 'regular',
-    angle: null,
-    supplied: new Set(),
-  };
-}
-
-/**
- * Parses thread call args from the supplied source into the statements representation.
- */
-function parseThreadCallArgs(p: Parser, params: ThreadParams): void {
-  while (!p.check('RPAREN', 'EOF')) {
-    const named = parseThreadNamedArg(p, params);
-    if (!named) parseThreadPositionalArg(p, params);
-    if (!p.eat('COMMA')) break;
-  }
-}
-
-/**
- * Parses thread named arg from the supplied source into the statements representation.
- */
-function parseThreadNamedArg(p: Parser, params: ThreadParams): boolean {
-  return tryParseNamedCallArg(p, 'thread', threadParamHandlers(p, params));
-}
-
-/**
- * Parses thread positional arg from the supplied source into the statements representation.
- */
-function parseThreadPositionalArg(p: Parser, params: ThreadParams): void {
-  const slot = THREAD_POSITIONAL_SLOTS.find(
-    (candidate) => !params.supplied.has(candidate),
-  );
-  if (!slot) {
-    const extra = p.parseExpr();
-    p.addError('thread() accepts at most 7 positional arguments', extra.span);
-    return;
-  }
-  const span = p.peek().span;
-  const value = parseThreadSlotValue(p, slot);
-  assignThreadSlot(p, params, slot, value, span);
-}
-
-/**
- * Handles thread param handlers in the statements flow.
- */
-function threadParamHandlers(
+/** Consume and validate the duplicate before reporting the collision. */
+function readSlot(
   p: Parser,
-  params: ThreadParams,
-): Readonly<Record<string, (argSpan: Expr['span']) => void>> {
-  return {
-    target: (span) =>
-      assignThreadSlot(p, params, 'target', parseObjectTargetName(p), span),
-    object: (span) =>
-      assignThreadSlot(p, params, 'target', parseObjectTargetName(p), span),
-    type: (span) =>
-      assignThreadSlot(p, params, 'threadType', parseThreadType(p), span),
-    d: (span) => assignThreadSlot(p, params, 'diameter', p.parseExpr(), span),
-    diameter: (span) =>
-      assignThreadSlot(p, params, 'diameter', p.parseExpr(), span),
-    pitch: (span) => assignThreadSlot(p, params, 'pitch', p.parseExpr(), span),
-    length: (span) =>
-      assignThreadSlot(p, params, 'length', p.parseExpr(), span),
-    angle: (span) => assignThreadSlot(p, params, 'angle', p.parseExpr(), span),
-    degrees: (span) =>
-      assignThreadSlot(p, params, 'angle', p.parseExpr(), span),
-    depth: (argSpan) => parseRemovedThreadDepth(p, argSpan),
-    direction: (span) =>
-      assignThreadSlot(p, params, 'direction', parseThreadDirection(p), span),
-    handedness: (span) =>
-      assignThreadSlot(p, params, 'direction', parseThreadDirection(p), span),
-    hand: (span) =>
-      assignThreadSlot(p, params, 'direction', parseThreadDirection(p), span),
-  };
-}
-
-/** Parses the value belonging to the next open thread argument slot. */
-function parseThreadSlotValue(
-  p: Parser,
-  slot: ThreadArgSlot,
-): string | Expr | ThreadDirection {
-  if (slot === 'target') return parseObjectTargetName(p);
-  if (slot === 'threadType') return parseThreadType(p);
-  if (slot === 'direction') return parseThreadDirection(p);
-  return p.parseExpr();
-}
-
-/** Stores a thread argument once and reports repeated positional or named inputs. */
-function assignThreadSlot(
-  p: Parser,
-  params: ThreadParams,
-  slot: ThreadArgSlot,
-  value: string | Expr | ThreadDirection,
-  span: Expr['span'],
+  args: ThreadArgs,
+  slot: Slot,
+  span: ASTSourceSpan,
 ): void {
-  if (params.supplied.has(slot)) {
-    p.addError(`thread() got duplicate argument '${slot}'`, span);
-    return;
-  }
-  params.supplied.add(slot);
-  if (slot === 'target') params.target = value as string;
+  if (slot === 'target') assign(args, slot, parseObjectTargetName(p), p, span);
   else if (slot === 'threadType')
-    params.threadType = value as 'external' | 'internal';
-  else if (slot === 'diameter') params.diameter = value as Expr;
-  else if (slot === 'pitch') params.pitch = value as Expr;
-  else if (slot === 'length') params.length = value as Expr;
-  else if (slot === 'direction') params.direction = value as ThreadDirection;
-  else params.angle = value as Expr;
+    assign(args, slot, parseThreadType(p), p, span);
+  else if (slot === 'direction')
+    assign(args, slot, parseThreadDirection(p), p, span);
+  else assign(args, slot, p.parseExpr(), p, span);
+}
+function assign<K extends Slot>(
+  args: ThreadArgs,
+  slot: K,
+  value: ThreadArgs[K],
+  p: Parser,
+  span: ASTSourceSpan,
+): void {
+  if (args[slot] !== undefined)
+    p.addError(`thread() got duplicate argument '${slot}'`, span);
+  else args[slot] = value;
 }
 
-/**
- * Parses thread type from the supplied source into the statements representation.
- */
 function parseThreadType(p: Parser): 'external' | 'internal' {
   const typeTok = p.advance();
   if (typeTok.value === 'external' || typeTok.value === 'internal') {
@@ -210,9 +134,6 @@ function parseThreadType(p: Parser): 'external' | 'internal' {
   return 'external';
 }
 
-/**
- * Parses removed thread depth from the supplied source into the statements representation.
- */
 function parseRemovedThreadDepth(p: Parser, span: Expr['span']): void {
   p.addError(
     `Thread 'depth:' is no longer supported; use 'length:' to set thread extent`,
@@ -221,42 +142,11 @@ function parseRemovedThreadDepth(p: Parser, span: Expr['span']): void {
   p.parseExpr();
 }
 
-/**
- * Handles finalize thread params in the statements flow.
- */
-function finalizeThreadParams(
-  p: Parser,
-  params: ThreadParams,
-  start: ASTSourceSpan,
-): void {
-  if (params.target === null) {
-    p.addError(`Thread requires a target object`, p.spanFrom(start));
-    params.target = '';
-  }
-  if (params.threadType === null) {
-    p.addError(`Thread requires type external or internal`, p.spanFrom(start));
-    params.threadType = 'external';
-  }
-  if (params.diameter === null) {
-    p.addError(`Thread requires diameter`, p.spanFrom(start));
-    params.diameter = missingNumber(p, start);
-  }
-  if (params.pitch === null) {
-    p.addError(`Thread requires pitch`, p.spanFrom(start));
-    params.pitch = missingNumber(p, start);
-  }
-}
-
-/**
- * Handles missing number in the statements flow.
- */
 function missingNumber(p: Parser, start: ASTSourceSpan): Expr {
   return { kind: 'number', value: 0, span: p.spanFrom(start) };
 }
 
-/**
- * Parses thread direction from the supplied source into the statements representation.
- */
+/** Both split and compact spellings must produce the same evaluator direction. */
 function parseThreadDirection(p: Parser): ThreadDirection {
   const first = p.advance();
   const normalized = first.value.toLowerCase().replace(/-/g, '_');

@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file part.test.ts
- * @purpose Tests part behavior in the core in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { PartDecl } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { parseOk } from '../fixtures/parse.js';

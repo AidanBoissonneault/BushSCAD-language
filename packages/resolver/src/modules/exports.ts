@@ -1,14 +1,13 @@
-/**
- * @author Aidan Boissonneault
- * @file exports.ts
- * @purpose Provides exports behavior for the modules in resolver package.
- * @last-edited October 6, 2026
- */
-
-import type { ExportDecl, TopLevelStatement } from '@bushscad/ir';
+import type {
+  ExportDecl,
+  TopLevelStatement,
+  ImportDecl,
+  Program,
+} from '@bushscad/ir';
 import type { State, SymKind } from '../core/types.js';
 import type { Scope } from '../core/scope.js';
 
+import { addError } from '../core/errors.js';
 const SYMBOL_KIND_BY_STATEMENT_KIND: Partial<
   Record<TopLevelStatement['kind'], SymKind>
 > = {
@@ -24,66 +23,70 @@ const SYMBOL_KIND_BY_STATEMENT_KIND: Partial<
   refPart: 'component',
 };
 
-/**
- * Returns a top-level statement as a named statement when the AST node carries a name.
- */
-function namedStmt(
-  stmt: TopLevelStatement,
-): (TopLevelStatement & { name: string }) | null {
-  if ('name' in stmt && typeof (stmt as { name: unknown }).name === 'string') {
-    return stmt as TopLevelStatement & { name: string };
-  }
-  return null;
-}
-
-/**
- * Maps AST declaration kinds to resolver symbol kinds.
- */
-function symKindFor(stmt: TopLevelStatement): SymKind | null {
-  return SYMBOL_KIND_BY_STATEMENT_KIND[stmt.kind] ?? null;
-}
-
-/**
- * Collects exported declarations by public name for import resolution.
- */
-export function collectExports(ast: {
-  statements: TopLevelStatement[];
-}): Map<string, ExportDecl> {
-  const exports = new Map<string, ExportDecl>();
-  for (const stmt of ast.statements) {
-    if (stmt.kind !== 'export') continue;
-    const inner = namedStmt(stmt.statement);
-    if (inner) exports.set(inner.name, stmt);
-  }
-  return exports;
-}
-
-/**
- * Returns an export declaration with an aliased inner name when needed.
- */
-export function exportWithName(exp: ExportDecl, name: string): ExportDecl {
-  const inner = namedStmt(exp.statement);
-  if (!inner || inner.name === name) return exp;
-  return {
-    ...exp,
-    statement: { ...inner, name } as TopLevelStatement,
-  };
-}
-
-/**
- * Defines an imported export in the receiving scope and shared resolver indexes.
- */
-export function defineImportedExport(
+/** Dependencies precede exports. Repeated export names retain their first position
+ * and their last declaration, while named imports follow the caller's list. */
+export function bindExports(
+  stmt: ImportDecl,
+  ast: Program,
   scope: Scope,
   state: State,
-  exp: ExportDecl,
 ): void {
-  const inner = namedStmt(exp.statement);
-  if (!inner) return;
-  const kind = symKindFor(inner);
-  if (!kind) return;
-  scope.define(inner.name, kind);
-  if (kind === 'part' || kind === 'component') {
-    state.globalParts.add(inner.name);
+  const { exports, resolved } = indexExports(ast);
+  if (stmt.names === null) {
+    for (const [name, exp] of exports) {
+      defineExport(name, exp, scope, state);
+      resolved.push(exp);
+    }
+  } else {
+    for (const { name, alias } of stmt.names) {
+      const exp = exports.get(name);
+      if (!exp) {
+        addError(state, `'${name}' not found in '${stmt.path}'`, stmt.span);
+        continue;
+      }
+      const local = alias ?? name;
+      defineExport(local, exp, scope, state);
+      resolved.push(
+        local === name
+          ? exp
+          : {
+              ...exp,
+              statement: { ...exp.statement, name: local } as TopLevelStatement,
+            },
+      );
+    }
   }
+  stmt.resolved = resolved;
+}
+
+/** Only component-like imports can serve as global placement targets. */
+function defineExport(
+  name: string,
+  exp: ExportDecl,
+  scope: Scope,
+  state: State,
+): void {
+  const kind = SYMBOL_KIND_BY_STATEMENT_KIND[exp.statement.kind];
+  if (!kind) return;
+  scope.define(name, kind);
+  if (kind === 'part' || kind === 'component') state.globalParts.add(name);
+}
+
+/** Imports and assets must precede even an export declared earlier in the source file. */
+function indexExports(ast: Program) {
+  const exports = new Map<string, ExportDecl>();
+  const resolved: TopLevelStatement[] = [];
+  for (const item of ast.statements) {
+    if (item.kind === 'export') {
+      const inner = item.statement;
+      if ('name' in inner && typeof inner.name === 'string')
+        exports.set(inner.name, item);
+    } else if (
+      item.kind === 'import' ||
+      item.kind === 'fontImport' ||
+      item.kind === 'shapeImport'
+    )
+      resolved.push(item);
+  }
+  return { exports, resolved };
 }

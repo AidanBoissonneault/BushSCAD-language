@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-ref-segments.ts
- * @purpose Parses ref segments for the references in parser package.
- * @last-edited October 6, 2026
- */
-
 import {
   isRemovedReferenceSelectorCall,
   type FaceRefSegment,
@@ -12,51 +5,32 @@ import {
 import type { Parser } from '../core/parser.js';
 import type { Token } from '../core/token-types.js';
 import {
-  referenceGroupSegment,
   referenceNameSegment,
   referenceSpan,
 } from './reference-source-ranges.js';
 import { parseEdgeIntersectionSegment } from './parse-edge-intersection.js';
 
-/**
- * Parses a legacy call-shaped reference segment.
- * Call selectors are still accepted in a few internal/reference paths, and
- * keeping their parsing beside group/index/wildcard segments prevents the
- * full reference parser from owning every segment-level detail.
- */
+/** Omit namedArgs for legacy single-argument selectors so their AST shape stays stable. */
 export function parseFaceRefCallSeg(p: Parser, name: Token): FaceRefSegment {
   rejectRemovedReferenceCall(p, name.value);
   const arg = parseOptionalCallArg(p);
   const namedArgs = parseCallNamedArgs(p);
   p.expect('RPAREN');
-  return namedArgs.length > 0
-    ? {
-        kind: 'call',
-        name: name.value,
-        arg,
-        namedArgs,
-        span: p.spanFrom(name.span),
-      }
-    : {
-        kind: 'call',
-        name: name.value,
-        arg,
-        span: p.spanFrom(name.span),
-      };
+  return {
+    kind: 'call',
+    name: name.value,
+    arg,
+    ...(namedArgs.length ? { namedArgs } : {}),
+    span: p.spanFrom(name.span),
+  };
 }
 
-/**
- * Parses optional call arg from the supplied source into the references representation.
- */
 function parseOptionalCallArg(p: Parser): string {
   if (p.check('RPAREN', 'EOF')) return '';
   if (p.peek().kind === 'IDENT' && p.peek(1).kind === 'COLON') return '';
   return p.advance().value;
 }
 
-/**
- * Parses call named args from the supplied source into the references representation.
- */
 function parseCallNamedArgs(p: Parser): { name: string; value: string }[] {
   const namedArgs: { name: string; value: string }[] = [];
   while (p.eat('COMMA')) {
@@ -70,18 +44,12 @@ function parseCallNamedArgs(p: Parser): { name: string; value: string }[] {
   return namedArgs;
 }
 
-/**
- * Parses call named arg from the supplied source into the references representation.
- */
 function parseCallNamedArg(p: Parser): { name: string; value: string } {
   const name = p.advance().value;
   p.advance();
   return { name, value: readSignedTokenValue(p) };
 }
 
-/**
- * Reads signed token value from the supplied source.
- */
 function readSignedTokenValue(p: Parser): string {
   let sign = '';
   if (p.peek().kind === 'PLUS' || p.peek().kind === 'MINUS') {
@@ -90,14 +58,11 @@ function readSignedTokenValue(p: Parser): string {
   return sign + p.advance().value;
 }
 
-/**
- * Parses `[a, b]` inside an anchored reference selector.
- * Array selector recovery is shared by roots and suffixes, including malformed
- * editor input while the user is still typing.
- */
-export function parseFaceRefGroupSeg(p: Parser): FaceRefSegment {
+/** Preserve member spans separately from the brackets for per-name hover and diagnostics. */
+function parseFaceRefGroupSeg(p: Parser): FaceRefSegment {
   const start = p.expect('LBRACKET');
-  const members: Token[] = [];
+  const options: string[] = [];
+  const memberSpans: Token['span'][] = [];
   while (!p.check('RBRACKET', 'EOF')) {
     if (!p.check('IDENT')) {
       p.addError(
@@ -110,7 +75,9 @@ export function parseFaceRefGroupSeg(p: Parser): FaceRefSegment {
       }
       break;
     }
-    members.push(p.advance());
+    const member = p.advance();
+    options.push(member.value);
+    memberSpans.push(member.span);
     if (p.eat('COMMA')) continue;
     if (!p.check('RBRACKET', 'EOF')) {
       p.addError(
@@ -121,74 +88,81 @@ export function parseFaceRefGroupSeg(p: Parser): FaceRefSegment {
     }
   }
   const end = p.expect('RBRACKET');
-  if (members.length === 0) {
+  if (options.length === 0) {
     p.addError(
       'Reference selector arrays must contain at least one identifier',
       p.peek().span,
     );
   }
-  return referenceGroupSegment(referenceSpan(start.span, end.span), members);
+  const delimiterSpan = referenceSpan(start.span, end.span);
+  return {
+    kind: 'group',
+    options,
+    memberSpans,
+    delimiterSpan,
+    span: delimiterSpan,
+  };
 }
 
-/**
- * Parses dotted reference suffix segments.
- * Bare expressions and anchored references share suffix syntax, but only
- * anchored references may use grouped or wildcard selectors.
- */
-export function parseFaceRefSuffixSegments(
+/** Roots and suffixes accept the same compound selectors. Bare references only allow intersections. */
+export function parseCompoundSelector(
   p: Parser,
-  allowGroups = true,
-): FaceRefSegment[] {
-  const segments: FaceRefSegment[] = [];
+  bare = false,
+): FaceRefSegment | undefined {
+  switch (p.peek().kind) {
+    case 'LPAREN':
+      return parseEdgeIntersectionSegment(p);
+    case 'STAR':
+      if (bare)
+        p.fail(
+          'Wildcard reference selectors require @ syntax, such as @body.*.edges',
+          p.peek().span,
+        );
+      return { kind: 'wildcard', span: p.advance().span };
+    case 'LBRACKET':
+      if (bare)
+        p.fail(
+          'Array reference selectors require @ syntax, such as @[body].top or [@body].top',
+          p.peek().span,
+        );
+      return parseFaceRefGroupSeg(p);
+  }
+}
+
+/** A call in a spatial chain starts an offset. Ordinary and list suffixes retain call segments. */
+export function appendReferenceSuffix(
+  p: Parser,
+  segments: FaceRefSegment[],
+  mode: 'bare' | 'list' | 'spatial',
+): string | undefined {
   while (p.eat('DOT')) {
-    if (p.check('LPAREN')) {
-      segments.push(parseEdgeIntersectionSegment(p));
-      continue;
-    }
-    if (p.check('STAR')) {
-      if (!allowGroups) {
-        p.fail(
-          `Wildcard reference selectors require @ syntax, such as @body.*.edges`,
-          p.peek().span,
-        );
-      }
-      segments.push({ kind: 'wildcard', span: p.advance().span });
-      continue;
-    }
-    if (p.check('LBRACKET')) {
-      if (!allowGroups) {
-        p.fail(
-          `Array reference selectors require @ syntax, such as @[body].top or [@body].top`,
-          p.peek().span,
-        );
-      }
-      segments.push(parseFaceRefGroupSeg(p));
+    const compound = parseCompoundSelector(p, mode === 'bare');
+    if (compound) {
+      segments.push(compound);
       continue;
     }
     const name = p.expect('IDENT');
-    const beforeName = segments.length;
+    const nameIndex = segments.length;
     segments.push(referenceNameSegment(name));
     appendOptionalIndexSegment(p, segments);
-    if (p.eat('LPAREN')) {
-      segments.splice(beforeName);
-      segments.push(parseFaceRefCallSeg(p, name));
+    if (!p.eat('LPAREN')) continue;
+    if (mode === 'spatial') {
+      rejectRemovedReferenceCall(p, name.value);
+      segments.length = nameIndex + 1;
+      return name.value;
     }
+    segments.length = nameIndex;
+    segments.push(parseFaceRefCallSeg(p, name));
   }
-  return segments;
 }
 
-/**
- * Appends `[n]` indexing after a reference segment when present.
- * Both explicit selector groups and generated object arrays use the same
- * indexed syntax and should produce identical AST segment shapes.
- */
 export function appendOptionalIndexSegment(
   p: Parser,
   segments: FaceRefSegment[],
 ): void {
   if (!p.check('LBRACKET') || p.peek(1).kind !== 'NUMBER') return;
   const start = p.advance().span;
-  const raw = p.expect('NUMBER', 'Expected numeric index in reference').value;
+  const raw = p.advance().value;
   p.expect('RBRACKET');
   segments.push({
     kind: 'index',
@@ -197,11 +171,7 @@ export function appendOptionalIndexSegment(
   });
 }
 
-/**
- * Rejects removed call selectors with their modern dot-reference replacement.
- * This keeps old `side(...)`/`corner(...)` syntax from being reintroduced as
- * selector parsing grows more permissive.
- */
+/** Direct old selector spellings to their replacement before parsing any arguments. */
 export function rejectRemovedReferenceCall(p: Parser, name: string): void {
   if (!isRemovedReferenceSelectorCall(name)) return;
   const replacements: Record<string, string> = {

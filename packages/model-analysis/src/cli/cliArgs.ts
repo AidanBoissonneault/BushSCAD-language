@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file cliArgs.ts
- * @purpose Parses model-analysis CLI arguments and dispatches commands.
- * @last-edited October 6, 2026
- */
-
 export type {
   AnalyzeCommand,
   BaselineCommand,
@@ -12,13 +5,9 @@ export type {
   SuiteCommand,
 } from './types.js';
 import type { CommonArgs, ParsedCommand } from './types.js';
-import { parseAnalyze } from './commands/analyze/parse-analyze-command.js';
-import { parseBaseline } from './commands/baseline/parse-baseline-command.js';
-import { parseCompare } from './commands/compare/parse-compare-command.js';
-import { parseSuite } from './commands/suite/parse-suite-command.js';
 
 /**
- * Handles usage in the cli flow.
+ * Show required arguments for help and invalid command requests.
  */
 function usage(): string {
   return [
@@ -51,15 +40,35 @@ export function parseArgs(args: string[]): ParsedCommand {
     };
   const parsed = parseCommon(args.slice(1));
   if ('message' in parsed) return { kind: 'error', message: parsed.message };
-  if (command === 'analyze') return parseAnalyze(parsed);
-  if (command === 'baseline') return parseBaseline(parsed);
-  if (command === 'suite') return parseSuite(parsed);
-  return parseCompare(parsed);
+  const {
+    filePath,
+    outDir,
+    name,
+    baseline,
+    env,
+    width,
+    height,
+    json,
+    failOnWarning,
+  } = parsed;
+  const display = { width, height, json };
+  if (command === 'baseline') {
+    if (!name)
+      return { kind: 'error', message: 'baseline requires --name <name>' };
+    return { kind: command, filePath, name, env, ...display };
+  }
+  if (command === 'compare' && !baseline)
+    return { kind: 'error', message: 'compare requires --baseline <name>' };
+  if (!outDir)
+    return { kind: 'error', message: `${command} requires --out <dir>` };
+  if (command === 'suite')
+    return { kind: command, suiteRoot: filePath, outDir, ...display };
+  const report = { outDir, env, ...display, failOnWarning };
+  if (command === 'analyze') return { kind: command, filePath, ...report };
+  return { kind: command, filePath, baseline: baseline!, ...report };
 }
 
-/**
- * Parses common from the supplied source into the cli representation.
- */
+/** Read flags in either position and allow exactly one positional path. */
 function parseCommon(args: string[]): CommonArgs | { message: string } {
   const result: CommonArgs = {
     filePath: '',
@@ -89,108 +98,50 @@ function parseCommon(args: string[]): CommonArgs | { message: string } {
   return result;
 }
 
-/**
- * Reads option from the supplied source.
- */
+/** Consume flags and both --key=value and --key value forms. Only the first
+ * equals sign separates an option, since environment values can contain more. */
 function readOption(
   args: string[],
   index: number,
   arg: string,
   result: CommonArgs,
 ): number | string | null {
-  if (arg === '--json') {
-    result.json = true;
+  if (arg === '--json' || arg === '--fail-on-warning') {
+    if (arg === '--json') result.json = true;
+    else result.failOnWarning = true;
     return index;
   }
-  if (arg === '--fail-on-warning') {
-    result.failOnWarning = true;
-    return index;
-  }
-  return readValueOption(args, index, arg, result);
+  const separator = arg.indexOf('=');
+  const name = separator < 0 ? arg : arg.slice(0, separator);
+  if (!Object.hasOwn(valueOptions, name)) return null;
+  const value = separator < 0 ? args[++index] : arg.slice(separator + 1);
+  if (!value) return `${name} requires a value`;
+  const error = valueOptions[name]!(result, value);
+  return typeof error === 'string' ? error : index;
 }
 
-/**
- * Reads value option from the supplied source.
- */
-function readValueOption(
-  args: string[],
-  index: number,
-  arg: string,
-  result: CommonArgs,
-): number | string | null {
-  const value = optionValue(args, index, arg);
-  if (!value) return null;
-  const [name, raw, nextIndex] = value;
-  if (!raw) return `${name} requires a value`;
-  const error = applyValueOption(name, raw, result);
-  if (error) return error;
-  return nextIndex;
-}
-
-const VALUE_OPTION_HANDLERS: Record<
+const valueOptions: Record<
   string,
-  (raw: string, result: CommonArgs) => string | null
+  (args: CommonArgs, value: string) => string | void
 > = {
-  '--out': (raw, result) => assignOption(result, 'outDir', raw),
-  '--name': (raw, result) => assignOption(result, 'name', raw),
-  '--baseline': (raw, result) => assignOption(result, 'baseline', raw),
-  '--width': (raw, result) => assignOption(result, 'width', Number(raw)),
-  '--height': (raw, result) => assignOption(result, 'height', Number(raw)),
-  '--env': applyEnvOption,
+  '--out': (args, value) => {
+    args.outDir = value;
+  },
+  '--name': (args, value) => {
+    args.name = value;
+  },
+  '--baseline': (args, value) => {
+    args.baseline = value;
+  },
+  '--width': (args, value) => {
+    args.width = Number(value);
+  },
+  '--height': (args, value) => {
+    args.height = Number(value);
+  },
+  '--env': (args, value) => {
+    const eq = value.indexOf('=');
+    if (eq <= 0) return '--env requires name=value';
+    args.env[value.slice(0, eq)] = value.slice(eq + 1);
+  },
 };
-
-/**
- * Applies value option to the supplied state or geometry.
- */
-function applyValueOption(
-  name: string,
-  raw: string,
-  result: CommonArgs,
-): string | null {
-  return VALUE_OPTION_HANDLERS[name]?.(raw, result) ?? null;
-}
-
-/**
- * Handles assign option in the cli flow.
- */
-function assignOption<K extends keyof CommonArgs>(
-  result: CommonArgs,
-  key: K,
-  value: CommonArgs[K],
-): null {
-  result[key] = value;
-  return null;
-}
-
-/**
- * Applies env option to the supplied state or geometry.
- */
-function applyEnvOption(raw: string, result: CommonArgs): string | null {
-  const eq = raw.indexOf('=');
-  if (eq <= 0) return '--env requires name=value';
-  result.env[raw.slice(0, eq)] = raw.slice(eq + 1);
-  return null;
-}
-
-/**
- * Handles option value in the cli flow.
- */
-function optionValue(
-  args: string[],
-  index: number,
-  arg: string,
-): [string, string, number] | null {
-  for (const name of [
-    '--out',
-    '--name',
-    '--baseline',
-    '--width',
-    '--height',
-    '--env',
-  ]) {
-    if (arg === name) return [name, args[index + 1] ?? '', index + 1];
-    if (arg.startsWith(`${name}=`))
-      return [name, arg.slice(name.length + 1), index];
-  }
-  return null;
-}

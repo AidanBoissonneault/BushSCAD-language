@@ -4,21 +4,33 @@ import type {
   FaceRef,
   FilletDetail,
   PlaceStatement,
-  Program,
 } from '@bushscad/ir';
-import { parse } from '../../src/core/parser.js';
-
-/** Parses a source file expected to contain valid anonymous operations. */
-function parseOk(source: string): Program {
-  const result = parse(source, 'anonymous-object-operations.test.bscd');
-  expect(
-    result.errors,
-    `parse errors: ${result.errors.map((error) => error.message).join(', ')}`,
-  ).toHaveLength(0);
-  return result.ast;
-}
+import { parseOk } from '../fixtures/parse.js';
 
 describe('anonymous object operations', () => {
+  it('groups bodies only when every item belongs to the same sketch', () => {
+    expect(
+      parseOk('extrude([s.a,s.b],2);extrude([s.a,t.b],2);').statements,
+    ).toMatchObject([
+      {
+        operation: {
+          sketch: {
+            kind: 'sketchBodyList',
+            sketchName: 's',
+            bodyNames: ['a', 'b'],
+          },
+        },
+      },
+      {
+        operation: {
+          sketch: {
+            kind: 'sketchList',
+            items: [{ sketchName: 's' }, { sketchName: 't' }],
+          },
+        },
+      },
+    ]);
+  });
   it('parses bare operations at file and component-body scope', () => {
     const ast = parseOk(`
 cube(4);

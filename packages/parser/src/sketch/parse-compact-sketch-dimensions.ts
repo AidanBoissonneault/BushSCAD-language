@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-compact-sketch-dimensions.ts
- * @purpose Parses compact sketch dimensions for the sketch in parser package.
- * @last-edited October 6, 2026
- */
-
 import type {
   CompactSketchDimensionDecl,
   CompactSketchParameter,
@@ -18,67 +11,72 @@ import {
 } from '@bushscad/ir';
 import type { Parser } from '../core/parser.js';
 
-/** Marks `_` expressions in supported primitive scalar slots for later binding. */
-export function markCompactDimensionPlaceholders(
+/** Only underscores defer a parameter. Keep the original span for editor replacement. */
+export function markPlaceholder(
   primitive: CompactDimensionPrimitive,
-  fields: Partial<Record<CompactSketchParameter, Expr>>,
+  field: CompactSketchParameter,
+  value: Expr,
 ): void {
-  for (const [field, expression] of Object.entries(fields)) {
-    if (expression?.kind !== 'identifier' || expression.name !== '_') continue;
-    primitive.dimensionPlaceholders ??= {};
-    primitive.dimensionPlaceholders[field as CompactSketchParameter] =
-      expression.span;
-  }
+  if (value.kind !== 'identifier' || value.name !== '_') return;
+  primitive.dimensionPlaceholders ??= {};
+  primitive.dimensionPlaceholders[field] = value.span;
 }
 
-/**
- * Parses dimension assignments immediately following one compact sketch.
- * Keeping these declarations owned by the primitive allows `_` to be resolved
- * before ordinary expression lookup and keeps the editor replacement range
- * inclusive of the dimension lines.
- */
+/** Ordinary sketches need no ownership traversal. Leave assignments for other statements
+ * when the sketch has no compact primitives. */
 export function parseCompactSketchDimensions(
   p: Parser,
   sketchName: string,
   primitive: SketchPrimitive,
 ): void {
+  if (!p.check('AT_SIGN')) return;
   const owners = compactDimensionPrimitives(primitive);
   while (owners.length > 0 && isDimensionStart(p, sketchName)) {
     const dimension = parseDimension(p, sketchName);
-    const matching = owners.filter((owner) => ownsDimension(owner, dimension));
-    if (matching.length !== 1) {
-      p.addError(
-        matching.length === 0
-          ? `No compact primitive owns dimension reference '${dimension.target}'`
-          : `Compact dimension reference '${dimension.target}' is ambiguous`,
-        dimension.span,
-      );
+    const owner = uniqueOwner(owners, dimension);
+    if (typeof owner === 'string') {
+      p.addError(owner, dimension.span);
       continue;
     }
-    matching[0].compactDimensions ??= [];
-    matching[0].compactDimensions.push(dimension);
+    owner.compactDimensions ??= [];
+    owner.compactDimensions.push(dimension);
   }
 }
 
-/**
- * Handles owns dimension in the sketch flow.
- */
-function ownsDimension(
-  primitive: CompactDimensionPrimitive,
+/** Both references must belong to one primitive. A second match proves ambiguity. */
+function uniqueOwner(
+  owners: CompactDimensionPrimitive[],
   dimension: CompactSketchDimensionDecl,
-): boolean {
-  const references = [dimension.target, dimension.ref].filter(
-    (reference): reference is string =>
-      typeof reference === 'string' && !reference.startsWith('origin'),
-  );
-  return references.every((reference) =>
-    compactDimensionPrimitiveOwnsReference(primitive, reference),
+): CompactDimensionPrimitive | string {
+  let match: CompactDimensionPrimitive | undefined;
+  for (const owner of owners) {
+    if (
+      !ownsReference(owner, dimension.target) ||
+      !ownsReference(owner, dimension.ref)
+    )
+      continue;
+    if (match)
+      return `Compact dimension reference '${dimension.target}' is ambiguous`;
+    match = owner;
+  }
+  return (
+    match ??
+    `No compact primitive owns dimension reference '${dimension.target}'`
   );
 }
 
-/**
- * Returns whether the input meets the `dimension start` condition.
- */
+function ownsReference(
+  owner: CompactDimensionPrimitive,
+  ref: string | undefined,
+): boolean {
+  return (
+    ref === undefined ||
+    ref.startsWith('origin') ||
+    compactDimensionPrimitiveOwnsReference(owner, ref)
+  );
+}
+
+/** A right-hand spatial reference makes this an alias assignment instead of a measurement. */
 function isDimensionStart(p: Parser, sketchName: string): boolean {
   if (!p.check('AT_SIGN')) return false;
   if (p.peek(1).kind === 'LPAREN') return true;
@@ -100,9 +98,7 @@ function isDimensionStart(p: Parser, sketchName: string): boolean {
   );
 }
 
-/**
- * Parses dimension from the supplied source into the sketch representation.
- */
+/** Retain the local reference and terminal property so paired measurements can bind later. */
 function parseDimension(
   p: Parser,
   sketchName: string,
@@ -141,9 +137,7 @@ function parseDimension(
   };
 }
 
-/**
- * Parses local reference from the supplied source into the sketch representation.
- */
+/** Only the current sketch prefix is redundant. Other qualifiers distinguish component labels. */
 function parseLocalReference(p: Parser, sketchName: string): string {
   p.eat('AT_SIGN');
   let reference = p.expect('IDENT').value;
@@ -154,24 +148,15 @@ function parseLocalReference(p: Parser, sketchName: string): string {
     : reference;
 }
 
-/**
- * Parses local reference part from the supplied source into the sketch representation.
- */
 function parseLocalReferencePart(p: Parser): string {
   const token = p.eat('IDENT', 'RADIUS');
   return token?.value ?? p.expect('IDENT').value;
 }
 
-/**
- * Returns whether the input meets the `local reference part` condition.
- */
 function isLocalReferencePart(kind: string): boolean {
   return kind === 'IDENT' || kind === 'RADIUS';
 }
 
-/**
- * Handles terminal reference part in the sketch flow.
- */
 function terminalReferencePart(reference: string): string {
   return reference.slice(reference.lastIndexOf('.') + 1);
 }

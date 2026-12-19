@@ -1,31 +1,19 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-object-basics.ts
- * @purpose Parses object basics for the objects in parser package.
- * @last-edited October 6, 2026
- */
-
-import type { ExtrudeOp, RepeatableSpatialRef, ThickenOp } from '@bushscad/ir';
+import type { ExtrudeOp, ThickenOp } from '@bushscad/ir';
 import type { Parser } from '../core/parser.js';
-import { parseSketchInput, parseSurfaceInput } from './parse-inputs.js';
-import { tryParseNamedDepth } from '../geometry/parse-cut.js';
+import { parseSurfaceInput } from '../geometry/parse-surface.js';
+import { parseSketchInput } from './parse-inputs.js';
+import { tryParseNamedDepth } from '../geometry/parse-depth.js';
 import { placementRequestsWrap } from '../geometry/parse-wrap.js';
 
-/**
- * Parses a basic extrude object operation.
- * Extrude is reused by visible objects, hidden refs, and inline solid-cut
- * tools, so its syntax must remain centralized.
- */
+/** Visible objects, hidden references and inline cut tools must interpret depth identically. */
 export function parseExtrudeOp(p: Parser): ExtrudeOp {
-  const start = p.peek().span;
-  p.advance(); // EXTRUDE
+  const start = p.advance().span;
   p.expect('LPAREN');
   const sketch = parseSketchInput(p);
   p.expect('COMMA');
   const depth = tryParseNamedDepth(p) ?? p.parseExpr();
   const symmetric = !!p.eat('SYMMETRIC');
-  let from: RepeatableSpatialRef | null = null;
-  if (p.eat('COMMA')) from = p.parsePlacement();
+  const from = p.eat('COMMA') ? p.parsePlacement() : null;
   p.expect('RPAREN');
   return {
     kind: 'extrude',
@@ -38,14 +26,9 @@ export function parseExtrudeOp(p: Parser): ExtrudeOp {
   };
 }
 
-/**
- * Parses a surface-thickening object operation.
- * Thicken is a solid-producing operation and shares the object/ref operation
- * dispatch path with sketch-based operations.
- */
+/** Thickening produces a solid even when its input is an inline surface. */
 export function parseThickenOp(p: Parser): ThickenOp {
-  const start = p.peek().span;
-  p.advance(); // THICKEN
+  const start = p.advance().span;
   p.expect('LPAREN');
   const surface = parseSurfaceInput(p);
   p.expect('COMMA');
@@ -54,7 +37,7 @@ export function parseThickenOp(p: Parser): ThickenOp {
   return { kind: 'thicken', surface, thickness, span: p.spanFrom(start) };
 }
 
-/** Parses the optional boolean wrap suffix for extrude and cut. */
+/** Both wrap spellings must consume the boolean before the following statement. */
 export function parseWrapSuffix(p: Parser): boolean {
   if (!p.eat('WRAP')) return false;
   p.eat('COLON');

@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file interaction-provenance.test.ts
- * @purpose Tests interaction provenance behavior in the metadata in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { evalOk } from '../core/test-support.js';
 
@@ -168,6 +161,28 @@ part reference_points {
         .filter((placement) => placement?.offsetY === 2)
         .map((placement) => placement?.offsetX),
     ).toEqual([3, 7]);
+  });
+
+  it('keeps unique selector and segment targets in first placement order', () => {
+    const snapshot = evalOk(`
+part plate {
+  sketch s = rect(20, 10);
+  obj body = extrude(s, 4);
+  for x in [7, 3, 7] {
+    obj pin = cylinder(1, d: 1, @body.top.center(x: x));
+  }
+}
+`).program.interaction!;
+    const points = snapshot.entities.filter(
+      (entity) => entity.kind === 'point',
+    );
+    expect(points.map((point) => point.placement?.offsetX)).toEqual([7, 3]);
+    const ids = points.map((point) => point.id);
+    const reference = snapshot.references[0]!;
+    expect(reference.targetIds).toEqual(ids);
+    expect(reference.segments.length).toBeGreaterThan(0);
+    for (const segment of reference.segments)
+      expect(segment.targetIds).toEqual(ids);
   });
 
   it('groups reusable sketch geometry and records every distinct consumption', () => {

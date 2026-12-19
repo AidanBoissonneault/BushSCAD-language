@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-radial-object-ops.ts
- * @purpose Parses radial object ops for the geometry in parser package.
- * @last-edited October 6, 2026
- */
-
 import type {
   ASTSourceSpan,
   Expr,
@@ -12,82 +5,19 @@ import type {
   RadialCutOp,
   RadialExtent,
   RadialExtrudeOp,
-  SketchInput,
 } from '@bushscad/ir';
 import type { Parser } from '../core/parser.js';
 import { parseSketchInput } from '../objects/parse-inputs.js';
-import { parseRadialArgs, type RadialArgs } from './parse-radial-args.js';
+import {
+  parseRadialArgs,
+  type RadialArgs,
+} from './radial/parse-radial-args.js';
 
-/**
- * Parses a radial extrude object operation.
- * Radial extrude and radial cut share the same argument grammar but emit
- * different operation kinds.
- */
-export function parseRadialExtrudeOp(p: Parser): RadialExtrudeOp {
-  const { start, sketch, args, extent } = parseRadialOperationHead(
-    p,
-    'radial_extrude',
-  );
-  return {
-    kind: 'radial_extrude',
-    sketch,
-    axis: args.axis,
-    extent,
-    curve: args.curve,
-    direction: args.direction,
-    start: args.start,
-    twist: args.twist,
-    taper: args.taper,
-    radius: args.radius,
-    sections: args.sections,
-    from: args.from,
-    span: p.spanFrom(start),
-  };
-}
-
-/**
- * Parses a radial cut object operation.
- * Radial cut uses the radial operation grammar while preserving its subtractive
- * operation kind for later evaluation.
- */
-export function parseRadialCutOp(p: Parser): RadialCutOp {
-  const { start, sketch, args, extent } = parseRadialOperationHead(
-    p,
-    'radial_cut',
-  );
-  return {
-    kind: 'radial_cut',
-    sketch,
-    axis: args.axis,
-    extent,
-    curve: args.curve,
-    direction: args.direction,
-    start: args.start,
-    twist: args.twist,
-    taper: args.taper,
-    radius: args.radius,
-    sections: args.sections,
-    from: args.from,
-    span: p.spanFrom(start),
-  };
-}
-
-/**
- * Parses the shared radial operation head and resolves the extent mode.
- * Radial operations infer multiple extent forms from the same named argument
- * set, and that validation must be identical for extrude and cut.
- */
-function parseRadialOperationHead(
-  p: Parser,
-  opName: 'radial_extrude' | 'radial_cut',
-): {
-  start: ASTSourceSpan;
-  sketch: SketchInput;
-  args: RadialArgs;
-  extent: RadialExtent;
-} {
-  const start = p.peek().span;
-  p.advance();
+/** Both radial operations bind the same arguments. The operation kind determines how evaluation uses the result. */
+export function parseRadialOperation(p: Parser): RadialExtrudeOp | RadialCutOp {
+  const token = p.advance();
+  const start = token.span;
+  const opName = token.kind === 'RADIAL_CUT' ? 'radial_cut' : 'radial_extrude';
   p.expect('LPAREN');
   const sketch = parseSketchInput(p);
   const args = parseRadialArgs(p, start);
@@ -101,52 +31,47 @@ function parseRadialOperationHead(
     );
   }
 
-  return { start, sketch, args, extent };
+  return {
+    kind: opName,
+    sketch,
+    axis: args.axis,
+    extent,
+    curve: args.curve,
+    direction: args.direction,
+    start: args.start,
+    twist: args.twist,
+    taper: args.taper,
+    radius: args.radius,
+    sections: args.sections,
+    from: args.from,
+    span: p.spanFrom(start),
+  };
 }
 
-/**
- * Resolves radial extent using the geometry rules.
- */
+/** Recovery prefers a bridge over a pair of endpoints and then an angle, preserving the original diagnostic order. */
 function resolveRadialExtent(
   p: Parser,
   args: RadialArgs,
   startSpan: ASTSourceSpan,
 ): RadialExtent {
-  if (radialExtentModeCount(args) > 1) {
+  const bridge = args.to !== null || args.along !== null;
+  const angleLength = args.angle !== null || args.length !== null;
+  const modeCount =
+    Number(bridge) + Number(args.between !== null) + Number(angleLength);
+  if (modeCount > 1) {
     p.addError(
       `radial extent: use only one of 'angle:+length:', 'between:', or 'from:+to: optional along:'`,
       p.spanFrom(startSpan),
     );
   }
-  if (hasPlacementBridgeExtent(args))
-    return resolveBridgeExtent(p, args, startSpan);
+  if (bridge) return resolveBridgeExtent(p, args, startSpan);
   if (args.between !== null) {
     return { kind: 'between', a: args.between.a, b: args.between.b };
   }
   return resolveAngleLengthExtent(p, args, startSpan);
 }
 
-/**
- * Handles radial extent mode count in the geometry flow.
- */
-function radialExtentModeCount(args: RadialArgs): number {
-  return [
-    args.angle !== null || args.length !== null,
-    args.between !== null,
-    hasPlacementBridgeExtent(args),
-  ].filter(Boolean).length;
-}
-
-/**
- * Checks whether the input has placement bridge extent.
- */
-function hasPlacementBridgeExtent(args: RadialArgs): boolean {
-  return args.to !== null || args.along !== null;
-}
-
-/**
- * Resolves bridge extent using the geometry rules.
- */
+/** Missing endpoints still need spans so editor diagnostics can refer to the incomplete bridge. */
 function resolveBridgeExtent(
   p: Parser,
   args: RadialArgs,
@@ -166,9 +91,6 @@ function resolveBridgeExtent(
   };
 }
 
-/**
- * Resolves angle length extent using the geometry rules.
- */
 function resolveAngleLengthExtent(
   p: Parser,
   args: RadialArgs,
@@ -189,9 +111,6 @@ function resolveAngleLengthExtent(
   return { kind: 'angle-length', angle: args.angle, length: args.length };
 }
 
-/**
- * Handles placeholder placement in the geometry flow.
- */
 function placeholderPlacement(span: ASTSourceSpan): FaceRef {
   return {
     kind: 'faceRef',

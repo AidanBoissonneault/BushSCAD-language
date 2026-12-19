@@ -1,30 +1,27 @@
-/**
- * @author Aidan Boissonneault
- * @file named-sketch-dimensions.test.ts
- * @purpose Tests named sketch dimensions behavior in the sketch in parser package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
-import type { SketchDecl } from '@bushscad/ir';
+import { firstSketch, parseOk } from '../fixtures/parse.js';
 import { parse } from '../../src/core/parser.js';
-
-/**
- * Builds the path data required by the current operation.
- */
 function pathPrimitive(source: string) {
-  const result = parse(source, 'named-dimensions.bscd');
-  expect(result.errors.map((error) => error.message)).toEqual([]);
-  const sketch = result.ast.statements.find(
-    (item): item is SketchDecl => item.kind === 'sketch',
-  );
-  if (sketch?.primitive.kind !== 'pathSketch') {
+  const sketch = firstSketch(parseOk(source));
+  if (sketch.primitive.kind !== 'pathSketch') {
     throw new Error('Expected path sketch');
   }
   return sketch.primitive;
 }
 
 describe('named sketch dimensions', () => {
+  it('retains the valid projection after an invalid repeated axis', () => {
+    const result = parse(
+      'sketch plate = path(constraint(base,distance,other,3,axis:x,axis:z));',
+      'test.bscd',
+    );
+    expect(result.errors.map((e) => e.message)).toEqual([
+      "Distance axis must be 'x' or 'y'",
+    ]);
+    expect(result.ast.statements[0]).toMatchObject({
+      primitive: { constraints: [{ axis: 'x' }] },
+    });
+  });
   it('parses trailing names and dimension references in driving expressions', () => {
     const path = pathPrimitive(`
 sketch profile = path(

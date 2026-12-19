@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file interaction-generated-source-links.test.ts
- * @purpose Tests interaction generated source links behavior in the metadata in IR package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import {
   interactionSourceLinkAt,
@@ -25,9 +18,6 @@ describe('generated interaction source links', () => {
   });
 });
 
-/**
- * Handles snapshot in the metadata flow.
- */
 function snapshot(): InteractionSnapshot {
   return {
     version: 1,
@@ -56,9 +46,6 @@ function snapshot(): InteractionSnapshot {
   };
 }
 
-/**
- * Handles generated entity in the metadata flow.
- */
 function generatedEntity(id: string) {
   return {
     id,
@@ -71,9 +58,6 @@ function generatedEntity(id: string) {
   };
 }
 
-/**
- * Handles inline sketch entity in the metadata flow.
- */
 function inlineSketchEntity() {
   return {
     id: 'inline-sketch',
@@ -86,9 +70,6 @@ function inlineSketchEntity() {
   };
 }
 
-/**
- * Resolves the face data required by the current selector.
- */
 function face(id: string, ownerEntityId: string) {
   return {
     id,
@@ -99,9 +80,6 @@ function face(id: string, ownerEntityId: string) {
   };
 }
 
-/**
- * Handles span in the metadata flow.
- */
 function span(
   line: number,
   col: number,

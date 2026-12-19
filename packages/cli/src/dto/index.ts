@@ -19,6 +19,7 @@ export type {
   CompilerPoolStatus,
   CompilerRequest,
   CompilerRequestKind,
+  ComparisonDto,
   DrawingOutputMode,
   MeshDto,
   PackedMeshGeometryDto,

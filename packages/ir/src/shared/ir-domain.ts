@@ -1,17 +1,5 @@
-/**
- * @author Aidan Boissonneault
- * @file ir-domain.ts
- * @purpose Provides IR domain behavior for the shared in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { IRPlacement, SourceSpan } from './ir-core.js';
 
-// Manufacturing fits and tolerances
-
-/**
- * Ir fit, including operation kind, fit kind, fit name, relation, and target name.
- */
 export type IRFit = {
   kind: 'fit';
   fitKind: string; // 'clearance' | 'slip' | 'press' | 'interference' | 'loose' | 'tight'
@@ -24,14 +12,8 @@ export type IRFit = {
   span: SourceSpan;
 };
 
-// Design validation
-
 // An expression fragment that the OCCT bridge can evaluate against real shapes.
 // Deliberately simpler than the full Expr AST — only what validation queries need.
-/**
- * Ir assert expr is tagged by kind: 'literal' carries display value, 'query' carries fn, args,
- * and 'binary' carries op, left, right.
- */
 export type IRAssertExpr =
   | { kind: 'literal'; value: number }
   | { kind: 'query'; fn: string; args: string[] } // fn = 'face_area' | 'volume' | etc., args = resolved IR names
@@ -42,9 +24,6 @@ export type IRAssertExpr =
       right: IRAssertExpr;
     };
 
-/**
- * Ir assert, including operation kind, left, op, right, and severity.
- */
 export type IRAssert = {
   kind: 'assert';
   left: IRAssertExpr;
@@ -55,9 +34,6 @@ export type IRAssert = {
   span: SourceSpan;
 };
 
-/**
- * Result of validation, including passed, severity, message, and span.
- */
 export type ValidationResult = {
   passed: boolean;
   severity: 'error' | 'warning';
@@ -65,10 +41,6 @@ export type ValidationResult = {
   span: SourceSpan;
 };
 
-/**
- * Ir hardware visual, including operation kind, hardware kind, obj name, diameter mm, and height
- * mm.
- */
 export type IRHardwareVisual = {
   kind: 'hardware_visual';
   hardwareKind: 'bolt' | 'insert';
@@ -81,11 +53,6 @@ export type IRHardwareVisual = {
   span: SourceSpan;
 };
 
-// Imported geometry
-
-/**
- * Ir import shape, including operation kind, name, fs path, export format, and span.
- */
 export type IRImportShape = {
   kind: 'importShape';
   name: string;
@@ -94,9 +61,6 @@ export type IRImportShape = {
   span: SourceSpan;
 };
 
-/**
- * Ir heal, including operation kind, target, tolerance, and span.
- */
 export type IRHeal = {
   kind: 'heal';
   target: string;
@@ -104,9 +68,6 @@ export type IRHeal = {
   span: SourceSpan;
 };
 
-/**
- * Ir defeature, including operation kind, target, feature type, threshold, and span.
- */
 export type IRDefeature = {
   kind: 'defeature';
   target: string;
@@ -115,9 +76,6 @@ export type IRDefeature = {
   span: SourceSpan;
 };
 
-/**
- * Ir ref, including operation kind, name, base name, and span.
- */
 export type IRRef = {
   kind: 'ref';
   name: string;
@@ -125,19 +83,12 @@ export type IRRef = {
   span: SourceSpan;
 };
 
-/**
- * Ir declare shape, including operation kind, name, and span.
- */
 export type IRDeclareShape = {
   kind: 'declareShape';
   name: string;
   span: SourceSpan;
 };
 
-/**
- * Ir align shape, including operation kind, name, instance name, source ref, and target
- * placement.
- */
 export type IRAlignShape = {
   kind: 'alignShape';
   name: string;
@@ -147,11 +98,6 @@ export type IRAlignShape = {
   span: SourceSpan;
 };
 
-// Assemblies / joints
-
-/**
- * Ir joint, including operation kind, name, joint type, side a, and side b.
- */
 export type IRJoint = {
   kind: 'joint';
   name: string;
@@ -164,9 +110,6 @@ export type IRJoint = {
   span: SourceSpan;
 };
 
-/**
- * Resolved joint data, including name, joint type, limit min, limit max, and default value.
- */
 export type ResolvedJointData = {
   name: string;
   jointType: IRJoint['jointType'];

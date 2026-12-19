@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file interaction-snapshot-validation.test.ts
- * @purpose Tests interaction snapshot validation behavior in the metadata in IR package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import {
   interactionSnapshotIssues,
@@ -21,6 +14,17 @@ describe('interaction snapshot placement validation', () => {
         'placement selector corner has 2 reference points',
       ]),
     );
+  });
+
+  it('counts one point once even if its semantic ID repeats', () => {
+    const snapshot = fixture();
+    const mesh = snapshot.topology[0]!;
+    const point = {
+      ...mesh.corners[0]!,
+      semanticTargetIds: ['corner', 'corner'],
+    };
+    const topology = [{ ...mesh, faces: [], corners: [point] }];
+    expect(interactionSnapshotIssues({ ...snapshot, topology })).toEqual([]);
   });
 
   it('rejects invalid execution-time selector cardinality', () => {
@@ -63,14 +67,8 @@ describe('interaction snapshot placement validation', () => {
   });
 });
 
-/**
- * Handles fixture in the metadata flow.
- */
 function fixture(): InteractionSnapshot {
   const span = { file: 'part.bscd', line: 1, col: 1 };
-  /**
-   * Resolves the reference against its owning declaration.
-   */
   const referencePoint = (id: string) => ({
     id,
     ownerEntityId: 'corner',

@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file interaction-invocations.ts
- * @purpose Provides interaction invocations behavior for the metadata in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import {
   interactionId,
   type InteractionEntity,
@@ -12,40 +5,38 @@ import {
 } from '@bushscad/ir';
 import type { InteractionInvocationTrace } from '../core/eval-types.js';
 
-/**
- * Resolves evaluator call traces to the concrete semantic entities they emitted.
- * Evaluator unrolling gives every loop/function result a distinct IR name,
- * while source interaction needs to aggregate those instances at one call site.
- */
+/** Unrolled outputs need a single selection link per call site, in first-use order. */
 export function buildInteractionInvocations(
   entrypoint: string,
   traces: readonly InteractionInvocationTrace[],
   entities: readonly InteractionEntity[],
 ): InteractionInvocation[] {
-  const byName = new Map(entities.map((entity) => [entity.name, entity]));
-  return traces.flatMap((trace) => {
-    const entityIds = [
-      ...new Set(
-        trace.outputNames
-          .map((name) => byName.get(name)?.id)
-          .filter((id): id is string => id !== undefined),
+  if (!traces.length) return [];
+  // A later solid can reuse its profile's name and must win the lookup.
+  const byName = new Map<string, string>();
+  for (const entity of entities) byName.set(entity.name, entity.id);
+  const invocations: InteractionInvocation[] = [];
+  for (const { name, span, linkSpan, outputNames } of traces) {
+    const ids = new Set<string>();
+    for (const output of outputNames) {
+      const id = byName.get(output);
+      if (id !== undefined) ids.add(id);
+    }
+    if (!ids.size) continue;
+    const entityIds = [...ids];
+    invocations.push({
+      id: interactionId(
+        'invocation',
+        entrypoint,
+        linkSpan,
+        name,
+        entityIds.join(','),
       ),
-    ];
-    if (entityIds.length === 0) return [];
-    return [
-      {
-        id: interactionId(
-          'invocation',
-          entrypoint,
-          trace.linkSpan,
-          trace.name,
-          entityIds.join(','),
-        ),
-        name: trace.name,
-        span: trace.span,
-        linkSpan: trace.linkSpan,
-        entityIds,
-      },
-    ];
-  });
+      name,
+      span,
+      linkSpan,
+      entityIds,
+    });
+  }
+  return invocations;
 }

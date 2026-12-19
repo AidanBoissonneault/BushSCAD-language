@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file sketch-component-alias.test.ts
- * @purpose Tests sketch component alias behavior in the sketch in resolver package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { resolveErrors, resolveOk } from '../core/test-support.js';
 
@@ -34,6 +27,16 @@ part aliases {
     );
   });
 
+  it('reports a duplicate parent before its qualified child', () => {
+    expect(
+      resolveErrors(
+        'sketch paired = (rect(1,2) as edge) as groupA + (rect(2,3) as edge) as groupA;',
+      ),
+    ).toEqual([
+      "Duplicate sketch component alias 'groupA'",
+      "Duplicate sketch component alias 'groupA.edge'",
+    ]);
+  });
   it('diagnoses duplicate aliases across Boolean branches', () => {
     const errors = resolveErrors(`
 sketch crossed = rect(60, 20) as bar + rect(20, 60) as bar;

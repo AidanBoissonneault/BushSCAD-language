@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file sketchPreviewMetadata.test.ts
- * @purpose Tests sketch preview metadata behavior in the sketch in IR package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import type {
   SketchPreviewEditability,

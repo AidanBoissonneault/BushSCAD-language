@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file display-number.test.ts
- * @purpose Tests display number behavior in the shared in IR package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { compactSketchNumber } from '../../src/sketch/sketchPreviewGeometry.js';
 

@@ -1,14 +1,6 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-primary.ts
- * @purpose Parses primary for the expressions in parser package.
- * @last-edited October 6, 2026
- */
-
 import type {
   Expr,
   NumberLiteral,
-  StringLiteral,
   TemplateStringExpr,
   ThisExpr,
   UnitExpr,
@@ -41,15 +33,15 @@ const IDENT_KEYWORD_TOKENS = new Set<TokenKind>([
   'AT',
 ]);
 
-/**
- * Parses primary from the supplied source into the expressions representation.
- */
+const thisProperties = new Set(['width', 'height', 'center', 'area', 'normal']);
+
+/** Keep primary syntax independent of operator precedence so nested literals use the full expression grammar. */
 export function parsePrimary(p: Parser): Expr {
   const t = p.peek();
   if (t.kind === 'NUMBER') return parseNumberPrimary(p);
   if (t.kind === 'STRING') {
     p.advance();
-    return { kind: 'string', value: t.value, span: t.span } as StringLiteral;
+    return { kind: 'string', value: t.value, span: t.span };
   }
   if (t.kind === 'TEMPLATE_START') return parseTemplateString(p);
   if (t.kind === 'BOOL') {
@@ -67,12 +59,12 @@ export function parsePrimary(p: Parser): Expr {
     p.advance();
     return { kind: 'auto', span: t.span };
   }
-  if (t.kind === 'IDENT') return parseIdentPrimary(p);
-  if (IDENT_KEYWORD_TOKENS.has(t.kind)) return parseKeywordIdentifier(p);
+  if (t.kind === 'IDENT' || IDENT_KEYWORD_TOKENS.has(t.kind))
+    return parseNamePrimary(p);
   p.fail(`Unexpected token in expression: ${t.kind}('${t.value}')`, t.span);
 }
 
-/** Parses text and substitutions without changing the ordinary expression grammar. */
+/** Keep the substitution delimiters in the part span so editor highlights cover the complete interpolation. */
 function parseTemplateString(p: Parser): TemplateStringExpr {
   const start = p.advance().span;
   const parts: TemplateStringExpr['parts'] = [];
@@ -106,30 +98,28 @@ function parseTemplateString(p: Parser): TemplateStringExpr {
   return { kind: 'template', parts, span: p.spanFrom(start) };
 }
 
-/**
- * Parses number primary from the supplied source into the expressions representation.
- */
+/** Preserve separate spans for the numeric value and its optional unit suffix. */
 function parseNumberPrimary(p: Parser): Expr {
   const t = p.advance();
-  const value = parseFloat(t.value);
+  const num: NumberLiteral = {
+    kind: 'number',
+    value: parseFloat(t.value),
+    span: t.span,
+  };
   const unit = UNIT_BY_TOKEN[p.peek().kind];
-  if (!unit) return { kind: 'number', value, span: t.span } as NumberLiteral;
+  if (!unit) return num;
   p.advance();
-  const num: NumberLiteral = { kind: 'number', value, span: t.span };
   return {
     kind: 'unit',
     value: num,
     unit,
     span: p.spanFrom(t.span),
-  } as UnitExpr;
+  };
 }
 
-/**
- * Parses parenthesized primary from the supplied source into the expressions representation.
- */
+/** Grouping contributes to the source extent even when it adds no AST node. */
 function parseParenthesizedPrimary(p: Parser): Expr {
-  const start = p.peek().span;
-  p.advance();
+  const start = p.advance().span;
   const first = p.parseExpr();
   if (p.eat('COMMA')) {
     const second = p.parseExpr();
@@ -140,38 +130,27 @@ function parseParenthesizedPrimary(p: Parser): Expr {
   return { ...first, span: p.spanFrom(start) };
 }
 
-/**
- * Parses this primary from the supplied source into the expressions representation.
- */
+/** Retain unknown properties in the recovered tree so later expressions remain navigable. */
 function parseThisPrimary(p: Parser): ThisExpr {
-  const start = p.peek().span;
-  p.advance();
+  const start = p.advance().span;
   p.expect('DOT');
   const prop = p.advance();
-  const valid = ['width', 'height', 'center', 'area', 'normal'];
-  if (!valid.includes(prop.value))
+  if (!thisProperties.has(prop.value))
     p.addError(`Unknown this.${prop.value}`, prop.span);
   return {
     kind: 'this',
     property: prop.value as ThisExpr['property'],
     span: p.spanFrom(start),
-  } as ThisExpr;
+  };
 }
 
-/**
- * Parses ident primary from the supplied source into the expressions representation.
- */
-function parseIdentPrimary(p: Parser): Expr {
+/** Only ordinary identifiers can start calls or face chains here. Keywords stand alone as values. */
+function parseNamePrimary(p: Parser): Expr {
   const t = p.advance();
-  if (p.check('LPAREN')) return p.parseFnCallFromIdent(t);
-  if (p.check('DOT')) return p.parseFaceRefFromIdent(t);
-  return { kind: 'identifier', name: t.value, span: t.span };
-}
-
-/**
- * Parses keyword identifier from the supplied source into the expressions representation.
- */
-function parseKeywordIdentifier(p: Parser): Expr {
-  const t = p.advance();
+  if (t.kind === 'IDENT') {
+    const next = p.peek().kind;
+    if (next === 'LPAREN') return p.parseFnCallFromIdent(t);
+    if (next === 'DOT') return p.parseFaceRefFromIdent(t);
+  }
   return { kind: 'identifier', name: t.value, span: t.span };
 }

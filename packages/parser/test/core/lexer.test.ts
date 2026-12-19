@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file lexer.test.ts
- * @purpose Tests lexer behavior in the core in parser package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { tokenize } from '../../src/core/lexer.js';
 
@@ -14,25 +7,11 @@ describe('lexer', () => {
       'sketch obj extrude cut revolve plant loft guide wrap line arc radius clockwise counterclockwise var env workplane rotate around',
       'test.bscd',
     );
-    expect(toks[0].kind).toBe('SKETCH');
-    expect(toks[1].kind).toBe('OBJ');
-    expect(toks[2].kind).toBe('EXTRUDE');
-    expect(toks[3].kind).toBe('CUT');
-    expect(toks[4].kind).toBe('REVOLVE');
-    expect(toks[5].kind).toBe('PLANT');
-    expect(toks[6].kind).toBe('LOFT');
-    expect(toks[7].kind).toBe('GUIDE');
-    expect(toks[8].kind).toBe('WRAP');
-    expect(toks[9].kind).toBe('LINE');
-    expect(toks[10].kind).toBe('ARC');
-    expect(toks[11].kind).toBe('RADIUS');
-    expect(toks[12].kind).toBe('CLOCKWISE');
-    expect(toks[13].kind).toBe('COUNTERCLOCKWISE');
-    expect(toks[14].kind).toBe('VAR');
-    expect(toks[15].kind).toBe('ENV');
-    expect(toks[16].kind).toBe('WORKPLANE');
-    expect(toks[17].kind).toBe('ROTATE');
-    expect(toks[18].kind).toBe('AROUND');
+    expect(toks.map(({ kind }) => kind)).toEqual([
+      'SKETCH', 'OBJ', 'EXTRUDE', 'CUT', 'REVOLVE', 'PLANT', 'LOFT', 'GUIDE',
+      'WRAP', 'LINE', 'ARC', 'RADIUS', 'CLOCKWISE', 'COUNTERCLOCKWISE',
+      'VAR', 'ENV', 'WORKPLANE', 'ROTATE', 'AROUND', 'EOF',
+    ]);
   });
 
   it('keeps object prototype property names as identifiers', () => {
@@ -66,6 +45,17 @@ describe('lexer', () => {
     expect(toks[4].kind).toBe('NUMBER');
     expect(toks[4].value).toBe('45');
     expect(toks[5].kind).toBe('UNIT_DEG');
+  });
+
+  it('extends the numeric span only for a recognized suffix', () => {
+    const tokens = tokenize('2mm 3mms4', 'test.bscd');
+    expect(tokens.map(({ kind, value, span }) => [kind, value, span.col, span.endCol])).toEqual([
+      ['NUMBER', '2', 1, 4],
+      ['UNIT_MM', 'mm', 2, 4],
+      ['NUMBER', '3', 5, 6],
+      ['IDENT', 'mms4', 6, 10],
+      ['EOF', '', 10, 10],
+    ]);
   });
 
   it('tokenizes hex color', () => {

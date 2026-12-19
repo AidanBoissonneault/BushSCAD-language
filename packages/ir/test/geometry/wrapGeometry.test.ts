@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file wrapGeometry.test.ts
- * @purpose Tests wrap geometry behavior in the geometry in IR package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import {
   wrapOutlinePoints,
@@ -53,4 +46,15 @@ describe('wrap geometry', () => {
       true,
     );
   });
+});
+
+it('keeps the inward notch sampled when winding reverses', () => {
+  for (const outline of [points, [...points].reverse()]) {
+    const segments = wrapProfileSegments(outline, 'ordered', { rounded: 2 });
+    const notch = segments.filter((s) => s.name.startsWith('ordered_round_3_'));
+    expect(notch).toHaveLength(8);
+    expect(notch.every((s) => s.kind === 'line')).toBe(true);
+    for (let i = 1; i < notch.length; i++)
+      expect(notch[i].from).toBe(notch[i - 1].to);
+  }
 });

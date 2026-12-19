@@ -1,16 +1,9 @@
-/**
- * @author Aidan Boissonneault
- * @file ellipseGeometry.ts
- * @purpose Provides ellipse geometry behavior for the geometry in IR package.
- * @last-edited October 6, 2026
- */
-
 import type { IREllipseSegment } from '../sketch/sketchIr.js';
 
 export const ELLIPSE_TOLERANCE = 1e-7;
 export const ELLIPSE_TAU = Math.PI * 2;
 
-/** Returns the exact model-space point at an ellipse parameter. */
+/** Use the exact curve parameter so trimming and preview sampling agree at endpoints. */
 export function ellipsePoint(
   center: readonly [number, number],
   radiusX: number,
@@ -23,7 +16,7 @@ export function ellipsePoint(
   ];
 }
 
-/** Returns the signed parameter sweep encoded by an ellipse segment. */
+/** Coincident endpoints require an explicit full-turn flag to distinguish a loop from a zero sweep. */
 export function ellipseSweep(segment: IREllipseSegment): number {
   if (segment.full) return segment.clockwise ? -ELLIPSE_TAU : ELLIPSE_TAU;
   let sweep = normalizeAngle(segment.endAngle - segment.startAngle);
@@ -31,7 +24,7 @@ export function ellipseSweep(segment: IREllipseSegment): number {
   return sweep;
 }
 
-/** Maps an ellipse parameter to a segment-relative value, or rejects it. */
+/** Ray crossings omit the end parameter to avoid counting a shared join twice. */
 export function ellipseSegmentParameter(
   segment: IREllipseSegment,
   angle: number,
@@ -53,23 +46,26 @@ export function ellipseSegmentParameter(
   return parameter;
 }
 
-/** Samples an exact ellipse segment for preview and non-topological area use. */
+/** Sampling is only for preview and area estimates. Topology tests use the exact curve. */
 export function sampleEllipseSegment(
   segment: IREllipseSegment,
   steps = 64,
 ): [number, number][] {
   const sweep = ellipseSweep(segment);
-  return Array.from({ length: steps + 1 }, (_, index) =>
-    ellipsePoint(
+  const count = Math.max(0, Math.floor(steps + 1) || 0);
+  const points = new Array<[number, number]>(count);
+  for (let index = 0; index < count; index++) {
+    points[index] = ellipsePoint(
       segment.center,
       segment.radiusX,
       segment.radiusY,
       segment.startAngle + sweep * (index / steps),
-    ),
-  );
+    );
+  }
+  return points;
 }
 
-/** Tests exact implicit-curve membership and the segment's parameter interval. */
+/** A point on the underlying ellipse can lie outside its trimmed interval. */
 export function pointOnEllipseSegment(
   point: readonly [number, number],
   segment: IREllipseSegment,
@@ -84,7 +80,7 @@ export function pointOnEllipseSegment(
   );
 }
 
-/** Counts positive-X ray crossings against an exact ellipse interval. */
+/** A tangent touches the boundary without changing containment parity. */
 export function ellipseRayCrossings(
   point: readonly [number, number],
   segment: IREllipseSegment,
@@ -101,17 +97,11 @@ export function ellipseRayCrossings(
   }, 0);
 }
 
-/**
- * Handles directed offset in the geometry flow.
- */
 function directedOffset(angle: number, clockwise: boolean): number {
   const normalized = normalizeAngle(angle);
   return clockwise && normalized !== 0 ? normalized - ELLIPSE_TAU : normalized;
 }
 
-/**
- * Normalizes angle into the canonical form.
- */
 function normalizeAngle(angle: number): number {
   let normalized = ((angle % ELLIPSE_TAU) + ELLIPSE_TAU) % ELLIPSE_TAU;
   if (

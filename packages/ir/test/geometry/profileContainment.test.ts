@@ -1,14 +1,10 @@
-/**
- * @author Aidan Boissonneault
- * @file profileContainment.test.ts
- * @purpose Tests profile containment behavior in the geometry in IR package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import type { IRArcSegment } from '../../src/sketch/sketchIr.js';
 import { pointInPolygon2d } from '../../src/geometry/profileRegions.js';
-import { pointInProfileSegments } from '../../src/geometry/profileContainment.js';
+import {
+  pointStrictlyInProfileSegments,
+  pointInProfileSegments,
+} from '../../src/geometry/profileContainment.js';
 
 const CIRCLE: IRArcSegment[] = [
   {
@@ -75,16 +71,32 @@ describe('exact profile containment', () => {
   });
 
   it('supports clockwise arc loops', () => {
-    const clockwise = [...CIRCLE].reverse().map(
-      (segment): IRArcSegment => ({
-        ...segment,
-        from: segment.to,
-        to: segment.from,
-        clockwise: true,
-      }),
-    );
+    const clockwise = [...CIRCLE].reverse().map((segment): IRArcSegment => ({
+      ...segment,
+      from: segment.to,
+      to: segment.from,
+      clockwise: true,
+    }));
 
     expect(pointInProfileSegments([-0.174, 34.866], clockwise)).toBe(true);
     expect(pointInProfileSegments([0.3, 34.866], clockwise)).toBe(false);
   });
+});
+
+it('gives a late boundary hit priority over earlier ray crossings', () => {
+  const points: [number, number][] = [
+    [0, 0],
+    [5, 0],
+    [5, 5],
+    [0, 5],
+  ];
+  const square = points.map((from, i) => ({
+    kind: 'line' as const,
+    name: String(i),
+    from,
+    to: points[(i + 1) % points.length],
+  }));
+  expect(pointInProfileSegments([0, 2], square)).toBe(true);
+  expect(pointStrictlyInProfileSegments([0, 2], square)).toBe(false);
+  expect(pointStrictlyInProfileSegments([2, 2], square)).toBe(true);
 });

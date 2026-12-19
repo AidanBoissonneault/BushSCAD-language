@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file surface-declarations.test.ts
- * @purpose Tests surface declarations behavior in the core in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { ObjDecl, SurfaceDecl, ThickenOp } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { faceChain } from '../fixtures/face-ref-format.js';

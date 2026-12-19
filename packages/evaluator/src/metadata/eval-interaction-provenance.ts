@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file eval-interaction-provenance.ts
- * @purpose Evaluates interaction provenance for the metadata in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import {
   interactionId,
   interactionSpanKey,
@@ -18,14 +11,12 @@ import {
   type SourceSpan,
 } from '@bushscad/ir';
 import {
-  interactionInputNames,
-  interactionOutputNames,
-  interactionSelectionUsages,
-  interactionSelections,
-} from './interaction-op-semantics.js';
+  semanticAccess,
+  type OperationSelectionUsage,
+} from '../pipeline/operation-access.js';
 import {
   collectInteractionDeclarationSpans,
-  interactionDeclarationSource,
+  declarationLookup,
 } from './interaction-declarations.js';
 import {
   ensureInteractionEntity,
@@ -39,7 +30,7 @@ import { buildInteractionSketchInstances } from './interaction-sketch-instances.
 import { buildInteractionInvocations } from './interaction-invocations.js';
 import type { InteractionInvocationTrace } from '../core/eval-types.js';
 
-/** Builds deterministic semantic provenance after evaluator unrolling. */
+/** Editor selection needs links between unrolled effects and their authored names. */
 export function buildInteractionProvenance(
   entrypoint: string,
   ops: readonly IROp[],
@@ -49,9 +40,11 @@ export function buildInteractionProvenance(
   const entities: MutableInteractionEntity[] = [];
   const entityByName = new Map<string, MutableInteractionEntity>();
   const effects: InteractionEffect[] = [];
-  const references: InteractionReference[] = [];
+  const references = new Map<string, PendingReference>();
   let currentPart: MutableInteractionEntity | undefined;
-  const declarationSpans = ast ? collectInteractionDeclarationSpans(ast) : [];
+  const sourceFor = declarationLookup(
+    ast ? collectInteractionDeclarationSpans(ast) : [],
+  );
 
   for (const op of ops) {
     if (op.kind === 'part') {
@@ -61,42 +54,47 @@ export function buildInteractionProvenance(
         entrypoint,
         op.name,
         'part',
-        interactionDeclarationSource(op.span, declarationSpans),
+        sourceFor(op.span),
       );
       continue;
     }
-    if (!currentPart && interactionOutputNames(op).length > 0) {
+    const {
+      semanticOutputs: outputNames,
+      semanticInputs,
+      selections,
+    } = semanticAccess(op);
+    if (!currentPart && outputNames.length > 0) {
       currentPart = ensureInteractionEntity(
         entities,
         entityByName,
         entrypoint,
         '__default__',
         'part',
-        interactionDeclarationSource(op.span, declarationSpans),
+        sourceFor(op.span),
       );
     }
     // Resolve dependencies before a same-named output (for example
     // `sketch hole` then `obj hole = cut(...)`) replaces the scoped name.
-    const namedInputs = interactionInputNames(op)
+    const namedInputs = semanticInputs
       .map((name) =>
         lookupInteractionEntity(entityByName, name, currentPart?.id),
       )
       .filter(
         (entity): entity is MutableInteractionEntity => entity !== undefined,
       );
-    const outputs = interactionOutputNames(op).map((name) =>
+    const outputs = outputNames.map((name) =>
       ensureInteractionEntity(
         entities,
         entityByName,
         entrypoint,
         name,
         entityKind(op),
-        interactionDeclarationSource(op.span, declarationSpans),
+        sourceFor(op.span),
         currentPart?.id,
       ),
     );
-    const selectionInputs = interactionSelections(op)
-      .map((selection) =>
+    const selectionInputs = selections
+      .map(({ target: selection }) =>
         lookupInteractionEntity(
           entityByName,
           selection.ownerEntity,
@@ -130,7 +128,7 @@ export function buildInteractionProvenance(
       outputEntityIds: interactionEntityIds(outputs),
     });
     recordSelections(
-      op,
+      selections,
       entrypoint,
       entities,
       entityByName,
@@ -144,7 +142,7 @@ export function buildInteractionProvenance(
     entrypoint,
     ops,
     entities,
-    declarationSpans,
+    sourceFor,
     ast?.workplane ?? 'XY',
   );
   const invocations = buildInteractionInvocations(
@@ -158,25 +156,23 @@ export function buildInteractionProvenance(
     entities,
     effects,
     invocations,
-    references,
+    references: Array.from(references.values(), finishReference),
     topology: [],
     sketchDefinitions: sketches.definitions,
     sketchInstances: sketches.instances,
   };
 }
 
-/**
- * Handles record selections in the metadata flow.
- */
+/** Face and edge selections must remain distinct from their owning solid. */
 function recordSelections(
-  op: IROp,
+  selections: readonly OperationSelectionUsage[],
   entrypoint: string,
   entities: MutableInteractionEntity[],
   byName: Map<string, MutableInteractionEntity>,
-  references: InteractionReference[],
+  references: Map<string, PendingReference>,
   ownerId?: string,
 ): void {
-  for (const usage of interactionSelectionUsages(op)) {
+  for (const usage of selections) {
     const { target, placement } = usage;
     const owner = lookupInteractionEntity(byName, target.ownerEntity, ownerId);
     const kind = selectionEntityKind(target.topologyKind);
@@ -189,7 +185,7 @@ function recordSelections(
       target.source.selectorSpan,
       target.id,
       resolvedPlacement
-        ? `${target.label}:${placementIdentity(resolvedPlacement)}`
+        ? `${target.label}:${JSON.stringify(resolvedPlacement)}`
         : target.label,
     );
     if (!byName.has(targetId)) {
@@ -223,70 +219,69 @@ function recordSelections(
   }
 }
 
-/** Removes duplicated selector metadata while retaining exact axis inputs. */
 function interactionPlacement(placement: IRPlacement): IRPlacement {
   const { selection: _selection, ...resolved } = placement;
   return resolved;
 }
 
-/** Produces stable per-placement identity for loop-expanded selector links. */
-function placementIdentity(placement: IRPlacement): string {
-  return JSON.stringify(placement);
-}
+type PendingSegment = { span: SourceSpan; targetIds: Set<string> };
+type PendingReference = PendingSegment & {
+  id: string;
+  segments: PendingSegment[];
+};
 
-/**
- * Handles merge reference in the metadata flow.
- */
+/** A selector inside a loop can accumulate thousands of placements. Keep
+ * insertion order without rebuilding all previous target lists on each pass. */
 function mergeReference(
-  references: InteractionReference[],
+  references: Map<string, PendingReference>,
   id: string,
   span: SourceSpan,
   segmentSpans: SourceSpan[],
   targetId: string,
 ): void {
-  const existingIndex = references.findIndex(
-    (reference) => reference.id === id,
-  );
-  const existing = references[existingIndex];
+  const existing = references.get(id);
   if (!existing) {
-    references.push({
+    references.set(id, {
       id,
       span,
-      groupSpan: span,
-      segments: segmentSpans.map((segmentSpan) => ({
-        span: segmentSpan,
-        targetIds: [targetId],
+      segments: segmentSpans.map((span) => ({
+        span,
+        targetIds: new Set([targetId]),
       })),
-      targetIds: [targetId],
+      targetIds: new Set([targetId]),
     });
     return;
   }
-  const segments = [...existing.segments];
-  for (const segmentSpan of segmentSpans) {
-    const segmentIndex = segments.findIndex(
-      (segment) =>
-        interactionSpanKey(segment.span) === interactionSpanKey(segmentSpan),
+  existing.targetIds.add(targetId);
+  for (const span of segmentSpans) {
+    const key = interactionSpanKey(span);
+    const segment = existing.segments.find(
+      (item) => interactionSpanKey(item.span) === key,
     );
-    const segment = segments[segmentIndex];
-    if (segment) {
-      segments[segmentIndex] = {
-        ...segment,
-        targetIds: [...new Set([...segment.targetIds, targetId])],
-      };
-    } else {
-      segments.push({ span: segmentSpan, targetIds: [targetId] });
-    }
+    if (segment) segment.targetIds.add(targetId);
+    else existing.segments.push({ span, targetIds: new Set([targetId]) });
   }
-  references[existingIndex] = {
-    ...existing,
-    segments,
-    targetIds: [...new Set([...existing.targetIds, targetId])],
+}
+
+/** The editor consumes plain arrays so selection links survive JSON transport. */
+function finishReference({
+  id,
+  span,
+  segments,
+  targetIds,
+}: PendingReference): InteractionReference {
+  return {
+    id,
+    span,
+    groupSpan: span,
+    segments: segments.map(({ span, targetIds }) => ({
+      span,
+      targetIds: [...targetIds],
+    })),
+    targetIds: [...targetIds],
   };
 }
 
-/**
- * Handles entity kind in the metadata flow.
- */
 function entityKind(op: IROp): InteractionEntityKind {
   if (op.kind === 'sketch') return 'sketch';
   if (op.kind === 'surface' || op.kind === 'surfaceOffset') return 'surface';
@@ -294,9 +289,6 @@ function entityKind(op: IROp): InteractionEntityKind {
   return 'object';
 }
 
-/**
- * Handles selection entity kind in the metadata flow.
- */
 function selectionEntityKind(kind: string): InteractionEntityKind {
   if (kind === 'point') return 'point';
   if (kind === 'vertex') return 'corner';

@@ -1,16 +1,9 @@
-/**
- * @author Aidan Boissonneault
- * @file relative-angle-constraints.test.ts
- * @purpose Tests relative angle constraints behavior in the sketch in parser package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
-import { parse } from '../../src/index.js';
+import { parseOk } from '../fixtures/parse.js';
 
 describe('relative angle syntax', () => {
   it('parses driving and reference angles while preserving absolute syntax', () => {
-    const result = parse(
+    const ast = parseOk(
       `
 sketch angles = path(
   reference = line((0, 0), (20, 0)),
@@ -20,14 +13,12 @@ sketch angles = path(
   constraint(reference, angle, 0deg),
   dimension driven.angle to reference at (25, 12)
 );`,
-      'relative-angle.bscd',
     );
 
-    expect(result.errors).toEqual([]);
-    const sketch = result.ast.statements[0];
+    const sketch = ast.statements[0];
     expect(sketch.kind).toBe('sketch');
     if (sketch.kind !== 'sketch' || sketch.primitive.kind !== 'pathSketch')
-      return;
+      throw new Error('Expected a path sketch');
     expect(sketch.primitive.constraints).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

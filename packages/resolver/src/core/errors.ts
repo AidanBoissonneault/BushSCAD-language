@@ -1,16 +1,7 @@
-/**
- * @author Aidan Boissonneault
- * @file errors.ts
- * @purpose Provides errors behavior for the core in resolver package.
- * @last-edited October 6, 2026
- */
-
 import type { ASTSourceSpan } from '@bushscad/ir';
 import type { State } from './types.js';
 
-/**
- * Adds a resolver diagnostic using the source location shape expected by IR.
- */
+/** Snapshot the location so later AST edits cannot move a reported error. */
 export function addError(
   state: State,
   message: string,

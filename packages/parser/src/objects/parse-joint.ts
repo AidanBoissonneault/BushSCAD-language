@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-joint.ts
- * @purpose Parses joint for the objects in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { JointDecl, JointType } from '@bushscad/ir';
 import type { Parser } from '../core/parser.js';
 
@@ -16,7 +9,7 @@ const JOINT_TYPES = new Set<string>([
   'ball',
 ]);
 
-/** Identifies a type-led joint declaration without reserving joint type words. */
+/** Require the declaration shape so joint types remain usable as names elsewhere. */
 export function isJointDeclStart(p: Parser): boolean {
   return (
     p.check('IDENT') &&
@@ -26,28 +19,15 @@ export function isJointDeclStart(p: Parser): boolean {
   );
 }
 
-/**
- * Parses a joint endpoint in the same `@object.surface` form used elsewhere.
- *
- * Why:
- * Joint endpoints become resolved IR labels rather than placement expressions,
- * so retaining the qualified name is sufficient while the leading `@` keeps
- * authored spatial references consistent across the language.
- */
+/** The resolver needs a qualified label, without placement modifiers. */
 function parseJointRefString(p: Parser): string {
   p.expect('AT_SIGN', 'Joint references must use @object.surface syntax');
-  const first = p.expect('IDENT').value;
-  const segments = [first];
-  while (p.eat('DOT')) segments.push(p.expect('IDENT').value);
-  return segments.join('.');
+  let name = p.expect('IDENT').value;
+  while (p.eat('DOT')) name += '.' + p.expect('IDENT').value;
+  return name;
 }
 
-/**
- * slider <name>(@<movingRef>, @<supportRef>) {
- *   range = 0mm..80mm;
- *   default = 0mm;
- * }
- */
+/** Recover at property boundaries so a bad key cannot hide later limits. */
 export function parseJointDecl(p: Parser): JointDecl {
   const start = p.peek().span;
   const typeTok = p.expect('IDENT');
@@ -71,24 +51,21 @@ export function parseJointDecl(p: Parser): JointDecl {
     switch (key.value) {
       case 'range': {
         limitMin = p.parseExpr();
-        // The range separator is lexed as two DOT tokens.
+        // Both dots must be consumed before the upper limit can begin.
         p.expect('DOT');
         p.expect('DOT');
         limitMax = p.parseExpr();
-        p.requireSemi();
         break;
       }
       case 'default': {
         defaultValue = p.parseExpr();
-        p.requireSemi();
         break;
       }
       default:
         p.addError(`Unknown ${jointType} property '${key.value}'`, key.span);
-        // skip to semicolon or closing brace
         while (!p.check('SEMICOLON', 'RBRACE', 'EOF')) p.advance();
-        p.requireSemi();
     }
+    p.requireSemi();
   }
 
   p.expect('RBRACE');

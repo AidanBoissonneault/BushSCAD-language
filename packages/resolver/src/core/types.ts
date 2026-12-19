@@ -1,36 +1,17 @@
-/**
- * @author Aidan Boissonneault
- * @file types.ts
- * @purpose Provides types behavior for the core in resolver package.
- * @last-edited October 6, 2026
- */
-
-import type { CompileError, ObjectOperation, Program } from '@bushscad/ir';
-import type { ResolvedSelectorKind } from '@bushscad/ir';
+import type { CompileError, ObjectOperation, Program, ResolvedSelectorKind } from '@bushscad/ir';
 import type { Scope } from './scope.js';
 
-/**
- * Result of resolve, including ast and errors.
- */
 export type ResolveResult = {
   ast: Program;
   errors: CompileError[];
 };
 
-/**
- * Defines the `FileLoader` callback contract used by the core layer.
- */
+/** A missing source returns null so the resolver can diagnose the import site. */
 export type FileLoader = (path: string) => string | null;
-/**
- * Defines the `AssetLoader` callback contract used by the core layer.
- */
+
+/** Missing assets use null to distinguish them from empty binary files. */
 export type AssetLoader = (path: string) => Uint8Array | null;
 
-/**
- * Accepted values for sym kind are 'var', 'env', 'font', 'shape', 'sketch', 'path', 'obj',
- * 'component', 'part', 'fn', 'binding', 'plane', 'anchor', 'param', 'fit', 'joint', and
- * 'surface'.
- */
 export type SymKind =
   | 'var'
   | 'env'
@@ -50,9 +31,7 @@ export type SymKind =
   | 'joint'
   | 'surface';
 
-/**
- * State for state, including errors, import stack, load file, load asset, and global parts.
- */
+/** Nested resolutions need a shared import stack to detect cycles across files. */
 export interface State {
   errors: CompileError[];
   importStack: string[];

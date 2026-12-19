@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file wrapRoundedCorners.ts
- * @purpose Provides wrap rounded corners behavior for the geometry in IR package.
- * @last-edited October 6, 2026
- */
-
 import { arcCenterCandidates } from './geometry.js';
 import type { IRProfileSegment } from '../sketch/sketchIr.js';
 import type { WrapMode } from '../ast/sketchPrimitives.js';
@@ -24,29 +17,17 @@ import {
 
 const REFLEX_BLEND_STEPS = 8;
 
-/**
- * Corner blend is tagged by kind: 'arc' carries radius, clockwise and 'sampled' carries point
- * geometry.
- */
 type CornerBlend =
   | { kind: 'arc'; radius: number; clockwise: boolean }
   | { kind: 'sampled'; points: WrapPoint[] };
 
-/**
- * Rounded corner, including before, after, and blend.
- */
 type RoundedCorner = {
   before: WrapPoint;
   after: WrapPoint;
   blend: CornerBlend | null;
 };
 
-/**
- * Builds rounded profile segments around a closed wrap point loop.
- * Convex corners can stay as exact radius arcs, but acute reflex/open angles
- * need sampled tangent blends so the curve turns into the inward point instead
- * of being reinterpreted as a circular lobe by the radius-arc bridge path.
- */
+/** Reflex corners need tangent blends because radius arcs can bulge across the notch. */
 export function roundedWrapSegments(
   points: WrapPoint[],
   radius: number,
@@ -56,24 +37,24 @@ export function roundedWrapSegments(
     return closedWrapLineSegments(points, mode);
 
   const flex = wrapLineFlexContext(points, mode);
+  const orientation = flex?.orientation ?? signedArea(points);
   const corners = points.map((point, index) =>
-    roundedCorner(points, point, index, radius),
+    roundedCorner(points, point, index, radius, orientation),
   );
   const segments: IRProfileSegment[] = [];
 
   for (let index = 0; index < points.length; index++) {
     const previous = corners[(index - 1 + points.length) % points.length];
     const current = corners[index];
-    if (!samePoint(previous.after, current.before)) {
-      segments.push(
-        ...generatedWrapLineSegments(
-          previous.after,
-          current.before,
-          `${mode}_edge_${index + 1}`,
-          flex,
-        ),
-      );
-    }
+
+    segments.push(
+      ...generatedWrapLineSegments(
+        previous.after,
+        current.before,
+        `${mode}_edge_${index + 1}`,
+        flex,
+      ),
+    );
     segments.push(
       ...cornerBlendSegments(current, `${mode}_round_${index + 1}`),
     );
@@ -82,14 +63,13 @@ export function roundedWrapSegments(
   return segments.length > 0 ? segments : closedWrapLineSegments(points, mode);
 }
 
-/**
- * Handles rounded corner in the geometry flow.
- */
+/** Cap each trim at 45% so adjacent corners cannot consume their shared edge. */
 function roundedCorner(
   points: WrapPoint[],
   point: WrapPoint,
   index: number,
   radius: number,
+  orientation: number,
 ): RoundedCorner {
   const previous = points[(index - 1 + points.length) % points.length];
   const next = points[(index + 1) % points.length];
@@ -116,7 +96,13 @@ function roundedCorner(
   ];
   const after: WrapPoint = [point[0] + out[0] * trim, point[1] + out[1] * trim];
 
-  if (isAcuteReflexVertex(points, index, openAngle)) {
+  const turn =
+    (point[0] - previous[0]) * (next[1] - point[1]) -
+    (point[1] - previous[1]) * (next[0] - point[0]);
+  if (
+    openAngle < Math.PI - GEOM_EPS &&
+    (orientation >= 0 ? turn < -GEOM_EPS : turn > GEOM_EPS)
+  ) {
     return {
       before,
       after,
@@ -143,16 +129,10 @@ function roundedCorner(
   };
 }
 
-/**
- * Handles plain corner in the geometry flow.
- */
 function plainCorner(point: WrapPoint): RoundedCorner {
   return { before: point, after: point, blend: null };
 }
 
-/**
- * Handles corner blend segments in the geometry flow.
- */
 function cornerBlendSegments(
   corner: RoundedCorner,
   name: string,
@@ -173,12 +153,7 @@ function cornerBlendSegments(
   return sampledBlendSegments(corner.blend.points, name);
 }
 
-/**
- * Samples a cubic corner blend that is tangent to both incoming edges.
- * The original vertex acts as both cubic handles. That pulls the curve toward
- * the inward point while avoiding a cusp, which is the behavior users expect
- * when smoothing an acute open angle in a concave wrap profile.
- */
+/** Sharing the original vertex as both handles preserves tangency on either side of the notch. */
 function reflexBlendPoints(
   before: WrapPoint,
   point: WrapPoint,
@@ -194,9 +169,6 @@ function reflexBlendPoints(
   return points;
 }
 
-/**
- * Handles sampled blend segments in the geometry flow.
- */
 function sampledBlendSegments(
   points: WrapPoint[],
   name: string,
@@ -216,9 +188,6 @@ function sampledBlendSegments(
   return segments;
 }
 
-/**
- * Handles cubic point in the geometry flow.
- */
 function cubicPoint(
   start: WrapPoint,
   handleA: WrapPoint,
@@ -237,24 +206,15 @@ function cubicPoint(
   ];
 }
 
-/**
- * Handles unit in the geometry flow.
- */
 function unit(vector: WrapPoint): WrapPoint | null {
   const length = Math.hypot(vector[0], vector[1]);
   return length <= GEOM_EPS ? null : [vector[0] / length, vector[1] / length];
 }
 
-/**
- * Returns the dot product of the supplied vectors.
- */
 function dot(a: WrapPoint, b: WrapPoint): number {
   return a[0] * b[0] + a[1] * b[1];
 }
 
-/**
- * Handles rounded center in the geometry flow.
- */
 function roundedCenter(
   point: WrapPoint,
   into: WrapPoint,
@@ -268,9 +228,7 @@ function roundedCenter(
   return [point[0] + bisector[0] * distance, point[1] + bisector[1] * distance];
 }
 
-/**
- * Handles corner arc clockwise in the geometry flow.
- */
+/** Match the radius-arc bridge's short sweep to the center on the corner bisector. */
 function cornerArcClockwise(
   from: WrapPoint,
   to: WrapPoint,
@@ -278,8 +236,7 @@ function cornerArcClockwise(
   intendedCenter: WrapPoint,
 ): boolean {
   const candidates = arcCenterCandidates(from, to, radius) as
-    | WrapPoint[]
-    | null;
+    WrapPoint[] | null;
   if (!candidates) return false;
   const clockwiseCenter = selectedArcCenter(candidates, from, to, true);
   const ccwCenter = selectedArcCenter(candidates, from, to, false);
@@ -288,9 +245,6 @@ function cornerArcClockwise(
   return clockwiseDistance < ccwDistance;
 }
 
-/**
- * Returns the selected arc center from the current operation.
- */
 function selectedArcCenter(
   candidates: WrapPoint[],
   from: WrapPoint,
@@ -304,9 +258,6 @@ function selectedArcCenter(
   );
 }
 
-/**
- * Handles center matches sweep in the geometry flow.
- */
 function centerMatchesSweep(
   center: WrapPoint,
   from: WrapPoint,
@@ -318,29 +269,4 @@ function centerMatchesSweep(
   const ccwSweep = (end - start + Math.PI * 2) % (Math.PI * 2);
   const cwSweep = (start - end + Math.PI * 2) % (Math.PI * 2);
   return clockwise ? cwSweep <= Math.PI : ccwSweep <= Math.PI;
-}
-
-/**
- * Returns whether the input meets the `acute reflex vertex` condition.
- */
-function isAcuteReflexVertex(
-  points: WrapPoint[],
-  index: number,
-  openAngle: number,
-): boolean {
-  return openAngle < Math.PI - GEOM_EPS && reflexVertex(points, index);
-}
-
-/**
- * Handles reflex vertex in the geometry flow.
- */
-function reflexVertex(points: WrapPoint[], index: number): boolean {
-  const previous = points[(index - 1 + points.length) % points.length];
-  const point = points[index];
-  const next = points[(index + 1) % points.length];
-  const turn =
-    (point[0] - previous[0]) * (next[1] - point[1]) -
-    (point[1] - previous[1]) * (next[0] - point[0]);
-  const orientation = signedArea(points);
-  return orientation >= 0 ? turn < -GEOM_EPS : turn > GEOM_EPS;
 }

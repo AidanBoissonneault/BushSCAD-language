@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file workplane-setting.test.ts
- * @purpose Tests workplane setting behavior in the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { evalOk } from './test-support.js';
 

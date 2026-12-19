@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file circularArcLoop.test.ts
- * @purpose Tests circular arc loop behavior in the geometry in IR package.
- * @last-edited October 6, 2026
- */
-
 import { analyzeCircularArcLoop, type CircularArc } from '../../src/index.js';
 import { describe, expect, it } from 'vitest';
 
@@ -217,23 +210,14 @@ describe('circular arc loop analysis', () => {
   });
 });
 
-/**
- * Creates an arc from its center, radius, and angular limits.
- */
 function arc(from: [number, number], to: [number, number]): CircularArc {
   return { from, to, radius: 10, clockwise: false };
 }
 
-/**
- * Handles arcs in the geometry flow.
- */
 function arcs(pairs: [[number, number], [number, number]][]): CircularArc[] {
   return pairs.map(([from, to]) => arc(from, to));
 }
 
-/**
- * Handles loop pairs in the geometry flow.
- */
 function loopPairs(
   points: [number, number][],
 ): [[number, number], [number, number]][] {

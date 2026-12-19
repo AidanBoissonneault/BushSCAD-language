@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file import-export.test.ts
- * @purpose Tests import export behavior in the core in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { ExportDecl } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { parseOk } from '../fixtures/parse.js';

@@ -1,21 +1,10 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-wrap-sketch.ts
- * @purpose Parses wrap sketch for the geometry in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { Expr, WrapMode, WrapSketchPrimitive } from '@bushscad/ir';
 import type { Parser } from '../core/parser.js';
 
 const WRAP_MODES = ['ordered', 'convex', 'concave', 'smooth'] as const;
 const WRAP_POSITIONAL_OPTIONS = ['rounded', 'tension', 'tolerance'] as const;
 
-/**
- * Parses `wrap(points, intent?, options?)` as a sketch constructor.
- * The intent argument is a contextual bare word, not a variable reference, so
- * it needs dedicated parsing before regular expression resolution runs.
- */
+/** Only the first argument after points can reserve a bare word as a mode. */
 export function parseWrapSketch(p: Parser): WrapSketchPrimitive {
   const start = p.advance().span;
   p.expect('LPAREN');
@@ -23,31 +12,23 @@ export function parseWrapSketch(p: Parser): WrapSketchPrimitive {
   let mode: WrapMode = 'ordered';
   const options: { name: string; value: Expr }[] = [];
 
-  if (p.eat('COMMA') && !p.check('RPAREN', 'EOF')) {
-    mode = parseWrapModeOrOption(p, options);
-  }
-  while (p.eat('COMMA')) {
-    if (p.check('RPAREN', 'EOF')) break;
-    parseWrapOption(p, options);
+  let first = true;
+  while (p.eat('COMMA') && !p.check('RPAREN', 'EOF')) {
+    const named = p.parseNamedExprArg();
+    if (named) addNamedWrapOption(p, options, ...named);
+    else if (first) mode = parseWrapModeOrOption(p, options);
+    else addPositionalWrapOption(p, options);
+    first = false;
   }
 
   p.expect('RPAREN');
   return { kind: 'wrapSketch', points, mode, options, span: p.spanFrom(start) };
 }
 
-/**
- * Parses wrap mode or option from the supplied source into the geometry representation.
- */
 function parseWrapModeOrOption(
   p: Parser,
   options: { name: string; value: Expr }[],
 ): WrapMode {
-  const named = p.parseNamedExprArg();
-  if (named) {
-    addNamedWrapOption(p, options, named[0], named[1]);
-    return 'ordered';
-  }
-
   const modeToken = p.peek();
   const mode = WRAP_MODES.find((candidate) => candidate === modeToken.value);
   if (mode) {
@@ -66,22 +47,7 @@ function parseWrapModeOrOption(
   return 'ordered';
 }
 
-/**
- * Parses wrap option from the supplied source into the geometry representation.
- */
-function parseWrapOption(
-  p: Parser,
-  options: { name: string; value: Expr }[],
-): void {
-  const named = p.parseNamedExprArg();
-  if (!named) {
-    addPositionalWrapOption(p, options);
-    return;
-  }
-  addNamedWrapOption(p, options, named[0], named[1]);
-}
-
-/** Validates a labeled wrap option and stores it once. */
+/** Reject invalid labels before they can occupy positional slots. */
 function addNamedWrapOption(
   p: Parser,
   options: { name: string; value: Expr }[],
@@ -106,7 +72,7 @@ function addNamedWrapOption(
   options.push({ name, value });
 }
 
-/** Assigns a positional option to its documented slot order. */
+/** Named options may already occupy any of the three slots. */
 function addPositionalWrapOption(
   p: Parser,
   options: { name: string; value: Expr }[],

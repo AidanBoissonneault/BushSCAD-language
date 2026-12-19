@@ -1,20 +1,8 @@
-/**
- * @author Aidan Boissonneault
- * @file eval-auto-types.ts
- * @purpose Evaluates auto types for the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type { Expr } from '@bushscad/ir';
 
-/**
- * Axis accepts 'x', 'y', and null.
- */
+/** An unqualified occurrence has no axis until its enclosing argument supplies one. */
 export type Axis = 'x' | 'y' | null;
 
-/**
- * Fixed term, including expr and sign.
- */
 export interface FixedTerm {
   expr: Expr;
   sign: number;

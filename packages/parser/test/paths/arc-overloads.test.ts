@@ -1,14 +1,33 @@
-/**
- * @author Aidan Boissonneault
- * @file arc-overloads.test.ts
- * @purpose Checks the supported path-local arc overloads in parser package.
- * @last-edited November 4, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { parse } from '../../src/core/parser.js';
 
 describe('path arc overloads', () => {
+  it('keeps the first radius and reserves invalid directions during recovery', () => {
+    const result = parse(
+      'sketch curve = path(arc((1,2),to:(3,4),r:5,radius:7,direction:bad,cw));',
+      'test.bscd',
+    );
+    expect(result.errors.map((e) => e.message)).toEqual([
+      "arc() got duplicate argument 'radius'",
+      "arc() direction must be 'cw' or 'ccw'",
+      "arc() got duplicate argument 'direction'",
+    ]);
+    expect(result.ast.statements[0]).toMatchObject({
+      primitive: {
+        items: [
+          {
+            segment: {
+              form: 'explicit',
+              start: [{ value: 1 }, { value: 2 }],
+              end: [{ value: 3 }, { value: 4 }],
+              radius: { value: 5 },
+              direction: 'ccw',
+            },
+          },
+        ],
+      },
+    });
+  });
   it('infers a semicircle from two endpoint tuples', () => {
     const result = parse(
       'sketch curve = path(arc((0, 0), (10, 0)));',

@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file m7-5-function-invocation.test.ts
- * @purpose Tests m7 5 function invocation behavior in the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type { IRCut, IRSketch } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { evalErrorMessages, evalOk, opsOfKind } from './test-support.js';

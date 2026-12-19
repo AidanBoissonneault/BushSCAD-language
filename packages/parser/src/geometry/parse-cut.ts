@@ -1,99 +1,53 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-cut.ts
- * @purpose Parses cut for the geometry in parser package.
- * @last-edited October 6, 2026
- */
-
-import type {
-  CutOp,
-  Expr,
-  ThroughTarget,
-  RepeatableSpatialRef,
-} from '@bushscad/ir';
+import type { CutOp, SolidCutOp, SolidCutTool, SweepCutOp } from '@bushscad/ir';
 import type { Parser } from '../core/parser.js';
 import type { TokenKind } from '../core/token-types.js';
-import { parseSketchInput } from '../objects/parse-inputs.js';
+import {
+  parseExtrudeOp,
+  parseThickenOp,
+} from '../objects/parse-object-basics.js';
+import {
+  parseNamedObjectInput,
+  parseSketchInput,
+} from '../objects/parse-inputs.js';
+import { parseThroughDepthFrom } from './parse-depth.js';
+import { parseLoftOp } from './parse-loft.js';
+import { parseRevolveOp } from './parse-revolve.js';
+import { parseSweepOp, parseSweepCutOp } from './parse-sweep.js';
 import { placementRequestsWrap } from './parse-wrap.js';
 
-/**
- * Through depth from, including through, depth, and from.
- */
-interface ThroughDepthFrom {
-  through: ThroughTarget;
-  depth: Expr | null;
-  from: RepeatableSpatialRef | null;
-}
-
-/**
- * Parses the trailing `through` / `depth` / `from` arguments shared by cut-like
- * operations. `allowNamedDepth` enables the `depth:` keyword-argument form.
- */
-export function parseThroughDepthFrom(
+type ToolParser = (
   p: Parser,
-  allowNamedDepth: boolean,
-): ThroughDepthFrom {
-  let through: ThroughTarget = null;
-  let depth: Expr | null = null;
-  let from: RepeatableSpatialRef | null = null;
+) => Extract<SolidCutTool, { kind: 'operation' }>['operation'];
 
-  if (p.check('THROUGH')) {
-    const throughSpan = p.advance().span;
-    through =
-      p.peek().kind === 'IDENT' && p.peek(1).kind !== 'COLON'
-        ? {
-            kind: 'namedThrough',
-            name: p.advance().value,
-            span: p.spanFrom(throughSpan),
-          }
-        : { kind: 'inferredThrough', span: p.spanFrom(throughSpan) };
-    if (p.eat('COMMA')) from = p.parsePlacement();
-  } else {
-    const namedDepth = allowNamedDepth ? tryParseNamedDepth(p) : null;
-    depth = namedDepth ?? p.parseExpr();
-    if (p.eat('COMMA')) from = p.parsePlacement();
+/** Inline tools must accept the same operands as their standalone object operations. */
+export const solidTools: Partial<Record<TokenKind, ToolParser>> = {
+  EXTRUDE: parseExtrudeOp,
+  REVOLVE: parseRevolveOp,
+  LOFT: parseLoftOp,
+  SWEEP: parseSweepOp,
+  THICKEN: parseThickenOp,
+};
+
+/** A placement selects a solid tool. A depth or through extent retains the older sweep-cut grammar. */
+export function parseCutOp(p: Parser): CutOp | SolidCutOp | SweepCutOp {
+  if (p.peek(1).kind === 'LPAREN') {
+    const kind = p.peek(2).kind;
+    const parser = solidTools[kind];
+    if (parser && followedByPlacement(p)) return parseSolidCut(p, parser);
+    if (kind === 'SWEEP') return parseSweepCutOp(p);
+    if (
+      kind === 'IDENT' &&
+      p.peek(3).kind === 'COMMA' &&
+      p.peek(4).kind === 'AT_SIGN'
+    )
+      return parseSolidCut(p);
   }
-
-  return { through, depth, from };
-}
-
-/** Parses a `depth: <expr>` named argument if present, else returns null. */
-export function tryParseNamedDepth(p: Parser): Expr | null {
-  if (
-    p.peek().kind === 'IDENT' &&
-    p.peek().value === 'depth' &&
-    p.peek(1).kind === 'COLON'
-  ) {
-    p.advance(); // depth
-    p.expect('COLON');
-    return p.parseExpr();
-  }
-  return null;
-}
-
-/**
- * Detects `cut(sweep(...), through|depth ...)`, which remains the historical
- * sweep-cut form. A placement argument immediately after the inline sweep
- * selects the solid-tool cut form instead.
- */
-export function isHistoricalSweepCut(p: Parser): boolean {
-  return (
-    p.check('CUT') &&
-    p.peek(1).kind === 'LPAREN' &&
-    p.peek(2).kind === 'SWEEP' &&
-    !isSolidCutStart(p)
-  );
-}
-
-/** Parses the original sketch-profile `cut(...)` syntax. */
-export function parseCutOp(p: Parser): CutOp {
-  const start = p.peek().span;
-  p.advance(); // CUT
+  const start = p.advance().span;
   p.expect('LPAREN');
   const sketch = parseSketchInput(p);
   p.expect('COMMA');
 
-  const { through, depth, from } = parseThroughDepthFrom(p, true);
+  const { through, depth, from } = parseThroughDepthFrom(p);
 
   p.expect('RPAREN');
   return {
@@ -107,32 +61,27 @@ export function parseCutOp(p: Parser): CutOp {
   };
 }
 
-/**
- * Returns true when the current `cut(` call clearly starts a solid-tool cut.
- * Identifier tools are intentionally recognized only as `cut(name, @target)`
- * so `cut(name, depth...)` and `cut(name, through...)` remain sketch cuts.
- */
-export function isSolidCutStart(p: Parser): boolean {
-  if (!(p.check('CUT') && p.peek(1).kind === 'LPAREN')) return false;
-  const first = p.peek(2);
-  if (isInlineSolidToolKind(first.kind))
-    return firstArgIsFollowedByPlacement(p, 2);
-  return (
-    first.kind === 'IDENT' &&
-    p.peek(3).kind === 'COMMA' &&
-    p.peek(4).kind === 'AT_SIGN'
-  );
+function parseSolidCut(p: Parser, parser?: ToolParser): SolidCutOp {
+  const start = p.advance().span;
+  p.expect('LPAREN');
+  const toolStart = p.peek().span;
+  const tool: SolidCutTool = parser
+    ? { kind: 'operation', operation: parser(p), span: p.spanFrom(toolStart) }
+    : {
+        kind: 'object',
+        object: parseNamedObjectInput(p),
+        span: p.spanFrom(toolStart),
+      };
+  p.expect('COMMA');
+  const from = p.parsePlacement();
+  p.expect('RPAREN');
+  return { kind: 'solid_cut', tool, from, span: p.spanFrom(start) };
 }
 
-/**
- * Returns the first arg is followed by placement that matches the requested condition.
- */
-function firstArgIsFollowedByPlacement(
-  p: Parser,
-  startOffset: number,
-): boolean {
+/** Commas in nested tool calls cannot separate the outer cut arguments. */
+function followedByPlacement(p: Parser): boolean {
   let depth = 0;
-  for (let i = startOffset; ; i++) {
+  for (let i = 2; ; i++) {
     const tok = p.peek(i);
     if (tok.kind === 'EOF') return false;
     if (tok.kind === 'LPAREN') depth++;
@@ -141,17 +90,4 @@ function firstArgIsFollowedByPlacement(
     if (depth === 0)
       return p.peek(i + 1).kind === 'COMMA' && p.peek(i + 2).kind === 'AT_SIGN';
   }
-}
-
-/**
- * Returns whether the input meets the `inline solid tool kind` condition.
- */
-function isInlineSolidToolKind(kind: TokenKind): boolean {
-  return (
-    kind === 'EXTRUDE' ||
-    kind === 'REVOLVE' ||
-    kind === 'LOFT' ||
-    kind === 'SWEEP' ||
-    kind === 'THICKEN'
-  );
 }

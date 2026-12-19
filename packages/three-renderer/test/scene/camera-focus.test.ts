@@ -14,6 +14,25 @@ import {
 } from '../../src/scene/camera-focus.js';
 
 describe('camera focus', () => {
+  it('zooms inward only when explicit comparison framing is requested', () => {
+    const camera = cameraAt(200, -200, 150);
+    const controls = new FakeControls();
+    const focus = new CameraFocus(
+      camera,
+      controls as unknown as OrbitControls,
+      vi.fn(),
+      new FakeScheduler(),
+    );
+    const bounds = new THREE.Box3(
+      new THREE.Vector3(-5, -5, 0),
+      new THREE.Vector3(5, 5, 10),
+    );
+    focus.focusEntity(bounds, { reducedMotion: true });
+    expect(camera.position.distanceTo(controls.target)).toBeGreaterThan(300);
+    focus.focusEntity(bounds, { reducedMotion: true, fit: true });
+    expect(camera.position.distanceTo(controls.target)).toBeLessThan(30);
+    focus.dispose();
+  });
   it('centers immediately for reduced motion while preserving view direction', () => {
     const camera = cameraAt(10, -10, 10);
     const controls = new FakeControls();

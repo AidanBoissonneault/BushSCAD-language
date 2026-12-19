@@ -1,46 +1,27 @@
-/**
- * @author Aidan Boissonneault
- * @file conicIntersections.test.ts
- * @purpose Tests conic intersections behavior in the geometry in IR package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
-import type { IREllipseSegment, IRLineSegment } from '../../src/index.js';
+import { ellipse, line } from '../fixtures/conicSegments.js';
 import { intersectEllipseSegment } from '../../src/index.js';
 
-/**
- * Creates ellipse geometry from its center and radii.
- */
-function ellipse(
-  center: [number, number],
-  radiusX: number,
-  radiusY: number,
-): IREllipseSegment {
-  const seam: [number, number] = [center[0] + radiusX, center[1]];
-  return {
-    kind: 'ellipse',
-    name: 'ellipse',
-    center,
-    radiusX,
-    radiusY,
-    from: seam,
-    to: seam,
-    startAngle: 0,
-    endAngle: Math.PI * 2,
-    clockwise: false,
-    full: true,
-  };
-}
-
-/**
- * Creates line geometry from the supplied endpoints.
- */
-function line(from: [number, number], to: [number, number]): IRLineSegment {
-  return { kind: 'line', name: 'line', from, to };
-}
-
 describe('exact ellipse intersections', () => {
+  it.each([true, false])(
+    'clips circle crossings to the requested semicircle (clockwise %s)',
+    (clockwise) => {
+      const { intersections } = intersectEllipseSegment(ellipse([0, 0], 6, 4), {
+        kind: 'arc',
+        name: 'half',
+        from: [5, 0],
+        to: [-5, 0],
+        radius: 5,
+        clockwise,
+      });
+      expect(intersections).toHaveLength(2);
+      for (const { point, secondParameter } of intersections) {
+        expect(Math.sign(point[1])).toBe(clockwise ? -1 : 1);
+        expect(secondParameter).toBeGreaterThan(0);
+        expect(secondParameter).toBeLessThan(1);
+      }
+    },
+  );
   it('finds line secants, tangencies, and misses', () => {
     const curve = ellipse([0, 0], 10, 5);
     expect(

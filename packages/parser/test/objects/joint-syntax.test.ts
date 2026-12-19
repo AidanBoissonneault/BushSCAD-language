@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file joint-syntax.test.ts
- * @purpose Tests joint syntax behavior in the objects in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { JointDecl } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { parse } from '../../src/core/parser.js';
@@ -28,6 +21,20 @@ slider slide(@drawer.body.front, @housing.body.front) {
       sideA: 'drawer.body.front',
       sideB: 'housing.body.front',
       jointType: 'slider',
+    });
+  });
+
+  it('retains the default following an unknown property', () => {
+    const result = parse(
+      'slider move(@a.b,@c.d){ unknown=2; default=3; }',
+      'test.bscd',
+    );
+    expect(result.errors.map((e) => e.message)).toEqual([
+      "Unknown slider property 'unknown'",
+    ]);
+    expect(result.ast.statements[0]).toMatchObject({
+      kind: 'joint',
+      defaultValue: { value: 3 },
     });
   });
 

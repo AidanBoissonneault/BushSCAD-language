@@ -1,33 +1,6 @@
-/**
- * @author Aidan Boissonneault
- * @file closed-sketch-bodies.test.ts
- * @purpose Tests closed sketch bodies behavior in the sketch in parser package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
-import type { Program, SketchDecl } from '@bushscad/ir';
-import { parse } from '../../src/core/parser.js';
 
-/**
- * Parses ok from the supplied source into the sketch representation.
- */
-function parseOk(source: string): Program {
-  const result = parse(source, 'closed-bodies.bscd');
-  expect(result.errors.map((error) => error.message)).toEqual([]);
-  return result.ast;
-}
-
-/**
- * Returns the first sketch that matches the requested condition.
- */
-function firstSketch(ast: Program): SketchDecl {
-  const sketch = ast.statements.find(
-    (stmt): stmt is SketchDecl => stmt.kind === 'sketch',
-  );
-  if (!sketch) throw new Error('Expected sketch declaration');
-  return sketch;
-}
+import { firstSketch, parseOk } from '../fixtures/parse.js';
 
 describe('closed sketch body syntax', () => {
   it('parses named and ignored closed bodies inside path sketches', () => {

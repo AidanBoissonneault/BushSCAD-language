@@ -1,3 +1,4 @@
+import { handleComparisonRequest } from './model-comparison.js';
 /**
  * @author Aidan Boissonneault
  * @file handleServiceRequest.ts
@@ -29,6 +30,7 @@ import type { PoolExportOutcome } from './parallel/pool-export.js';
  * Service request callbacks, including on occt trace event, preview, and export.
  */
 export type ServiceRequestCallbacks = {
+  comparisonProgress?: (phase: 'base' | 'target' | 'geometry') => void;
   onOcctTraceEvent?: (event: OcctTraceEvent) => void;
   preview?: (
     options: CompileFileOptions,
@@ -49,6 +51,8 @@ export async function handleServiceRequest(
   const options = serviceCompileOptions(request, callbacks);
 
   switch (request.kind) {
+    case 'compare':
+      return handleComparisonRequest(request, callbacks.comparisonProgress);
     case 'check':
       return handleCheckRequest(request, options);
     case 'preview':

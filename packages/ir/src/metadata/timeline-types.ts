@@ -1,25 +1,11 @@
-/**
- * @author Aidan Boissonneault
- * @file timeline-types.ts
- * @purpose Provides timeline types behavior for the metadata in IR package.
- * @last-edited October 6, 2026
- */
-
 import type {
   CompileError,
   SourceSpan,
   ValidationResult,
 } from '../shared/ir.js';
 
-/**
- * Accepted values for timeline step kind are 'feature', 'detail', and 'part-boundary'.
- */
 export type TimelineStepKind = 'feature' | 'detail' | 'part-boundary';
 
-/**
- * Accepted values for timeline icon are 'extrude', 'cut', 'revolve', 'radial_extrude',
- * 'radial_cut', 'loft', 'fillet', 'chamfer', 'shell', 'draft', 'rotate', and 'part'.
- */
 export type TimelineIcon =
   | 'extrude'
   | 'cut'
@@ -49,18 +35,12 @@ export const TIMELINE_FA_ICON: Record<TimelineIcon, string> = {
   part: 'shapes',
 };
 
-/**
- * Editable timeline param, including name, literal, and span.
- */
 export type EditableTimelineParam = {
   name: string;
   literal: string;
   span: SourceSpan;
 };
 
-/**
- * Timeline step, including identifier, operation kind, display label, icon, and fa icon.
- */
 export type TimelineStep = {
   id: string;
   kind: TimelineStepKind;
@@ -79,9 +59,27 @@ export type TimelineStep = {
   objs: string[];
 };
 
-/**
- * Handles timeline span key in the metadata flow.
- */
+/** All operations on a source line share diagnostics regardless of column. */
 export function timelineSpanKey(span: SourceSpan): string {
   return `${span.file}:${span.line}`;
+}
+
+const OPERATION_NAMES: Record<TimelineIcon, string> = {
+  extrude: 'Extrude',
+  cut: 'Cut',
+  revolve: 'Revolve',
+  radial_extrude: 'Radial extrude',
+  radial_cut: 'Radial cut',
+  loft: 'Loft',
+  fillet: 'Fillet',
+  chamfer: 'Chamfer',
+  shell: 'Shell',
+  draft: 'Draft',
+  rotate: 'Rotate',
+  part: 'Part',
+};
+
+/** Generated identifiers must not change the operation title. */
+export function timelineOperationName(icon: TimelineIcon): string {
+  return OPERATION_NAMES[icon];
 }

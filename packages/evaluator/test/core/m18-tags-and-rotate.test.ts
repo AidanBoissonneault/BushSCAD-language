@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file m18-tags-and-rotate.test.ts
- * @purpose Tests m18 tags and rotate behavior in the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type {
   IRCut,
   IRExtrude,
@@ -22,20 +15,11 @@ import {
   opsOfKind,
 } from './test-support.js';
 
-/**
- * Type used for axis rotation.
- */
 type AxisRotation = NonNullable<
   NonNullable<IRSketch['placement']>['axisRotationDeg']
 >;
 
-/**
- * Collects per-axis placement rotations from emitted sketches.
- *
- * Why:
- * Placement rotation tests assert the same normalized IR field across inline
- * sources and example files, so keeping the extraction shared avoids drift.
- */
+/** Inline and file-based examples must agree on normalized placement rotations. */
 function axisPlacementRotations(ops: IROp[]): AxisRotation[] {
   return opsOfKind<IRSketch>(ops, 'sketch')
     .map((op) => op.placement?.axisRotationDeg)

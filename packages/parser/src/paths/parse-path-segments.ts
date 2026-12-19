@@ -1,90 +1,48 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-path-segments.ts
- * @purpose Parses path segments for the paths in parser package.
- * @last-edited October 6, 2026
- */
-
-import type {
-  ASTSourceSpan,
-  Expr,
-  PathSegment,
-  PathSegmentItem,
-} from '@bushscad/ir';
+import type { ASTSourceSpan, Expr, PathSegment, PathItem } from '@bushscad/ir';
 import type { Parser } from '../core/parser.js';
 import { expectName, isNameToken } from '../expressions/parse-names.js';
-import { missingPoint, parseExprList } from './parse-path-args.js';
+
 import {
   linePointError,
-  normalizeArcArgs,
+  missingPoint,
+  parseExprList,
   parseArcArgs,
   parseLinePoints,
 } from './parse-path-points.js';
 
-/**
- * Parses one named or anonymous line, arc, or close item inside `path(...)`.
- * Segment cursor syntax is independent from path-level body expressions and
- * annotations, so keeping it here leaves the constructor parser as dispatch.
- */
-export function parsePathItem(p: Parser): PathSegmentItem[] {
+/** A line array expands into individually addressable segments, all sharing the source item span. */
+export function parsePathItem(p: Parser, items: PathItem[]): void {
   const start = p.peek().span;
   const construction = isConstructionPrefix(p);
   const plant = Boolean(p.eat('PLANT'));
-  if (plant) return parsePlantedPathItem(p, start, construction);
-  if (isNamedPathItemStart(p)) {
-    const name = expectName(p).value;
+  let name: string | undefined;
+  if (isNameToken(p.peek()) && p.peek(1).kind === 'ASSIGN') {
+    name = expectName(p).value;
     p.expect('ASSIGN');
-    return namePathSegments(
-      name,
-      parsePathSegment(p),
-      p.spanFrom(start),
-      false,
-      construction,
-    );
-  }
-  return parsePathSegment(p).map((segment) => ({
-    kind: 'segment',
-    construction,
-    segment,
-    span: p.spanFrom(start),
-  }));
-}
-
-/**
- * Parses planted path item from the supplied source into the paths representation.
- */
-function parsePlantedPathItem(
-  p: Parser,
-  start: ASTSourceSpan,
-  construction: boolean,
-): PathSegmentItem[] {
-  if (!isNamedPathItemStart(p)) {
+  } else if (plant)
     p.addError(
       'Planted sketch elements must be named. Use plant name = line(...).',
       start,
     );
-    return parsePathSegment(p).map((segment) => ({
-      kind: 'segment',
-      construction,
-      plant: true,
-      segment,
-      span: p.spanFrom(start),
-    }));
+  const segments = parsePathSegment(p);
+  const span = p.spanFrom(start);
+  for (let index = 0; index < segments.length; index++) {
+    const segment = segments[index];
+    if (name !== undefined)
+      items.push({
+        kind: 'segment',
+        name: index === 0 ? name : `${name}_${index}`,
+        construction,
+        plant,
+        segment,
+        span,
+      });
+    else if (plant)
+      items.push({ kind: 'segment', construction, plant, segment, span });
+    else items.push({ kind: 'segment', construction, segment, span });
   }
-  const name = expectName(p).value;
-  p.expect('ASSIGN');
-  return namePathSegments(
-    name,
-    parsePathSegment(p),
-    p.spanFrom(start),
-    true,
-    construction,
-  );
 }
 
-/**
- * Returns whether the input meets the `construction prefix` condition.
- */
 function isConstructionPrefix(p: Parser): boolean {
   if (p.peek().kind !== 'IDENT' || p.peek().value !== 'construction') {
     return false;
@@ -93,41 +51,15 @@ function isConstructionPrefix(p: Parser): boolean {
   return true;
 }
 
-/**
- * Returns whether the input meets the `named path item start` condition.
- */
-function isNamedPathItemStart(p: Parser): boolean {
-  return isNameToken(p.peek()) && p.peek(1).kind === 'ASSIGN';
-}
-
-/**
- * Handles name path segments in the paths flow.
- */
-function namePathSegments(
-  name: string,
-  segments: PathSegment[],
-  span: ASTSourceSpan,
-  plant = false,
-  construction = false,
-): PathSegmentItem[] {
-  return segments.map((segment, index) => ({
-    kind: 'segment',
-    name: index === 0 ? name : `${name}_${index}`,
-    construction,
-    plant,
-    segment,
-    span,
-  }));
-}
-
-/**
- * Parses path segment from the supplied source into the paths representation.
- */
+/** Keep the migration diagnostic for move() before the general segment error. */
 function parsePathSegment(p: Parser): PathSegment[] {
   if (p.check('LINE')) return parsePathLine(p);
   if (p.check('ARC')) return [parsePathArc(p)];
-  if (isCloseCallStart(p)) return [parsePathClose(p)];
-  if (isMoveCallStart(p)) {
+  const token = p.peek();
+  const call =
+    token.kind === 'IDENT' && p.peek(1).kind === 'LPAREN' ? token.value : null;
+  if (call === 'close') return [parsePathClose(p)];
+  if (call === 'move') {
     p.addError(
       'move() is not supported in path(). The first segment establishes the start point.',
       p.peek().span,
@@ -139,52 +71,37 @@ function parsePathSegment(p: Parser): PathSegment[] {
   );
 }
 
-/**
- * Parses path line from the supplied source into the paths representation.
- */
+/** A list expands only when every member is a point. Otherwise report one line error. */
 function parsePathLine(p: Parser): PathSegment[] {
   const start = p.advance().span;
   p.expect('LPAREN');
   const args = parseExprList(p);
   p.expect('RPAREN');
-  const expanded = expandLinePointArray(args, p.spanFrom(start));
+  const span = p.spanFrom(start);
+  const expanded = expandLinePointArray(args, span);
   if (expanded) return expanded;
   const points = parseLinePoints(args);
-  if (points.kind === 'explicit') {
+  if (points.kind === 'explicit')
     return [
       {
         kind: 'line',
         form: 'explicit',
         start: points.start,
         end: points.end,
-        span: p.spanFrom(start),
+        span,
       },
     ];
-  }
-  if (points.kind === 'inferred') {
-    return [
-      {
-        kind: 'line',
-        form: 'inferred',
-        end: points.end,
-        span: p.spanFrom(start),
-      },
-    ];
-  }
-  p.addError(linePointError(args), start);
+  if (points.kind === 'invalid') p.addError(linePointError(args), start);
   return [
     {
       kind: 'line',
       form: 'inferred',
-      end: missingPoint(p),
-      span: p.spanFrom(start),
+      end: points.kind === 'inferred' ? points.end : missingPoint(p),
+      span,
     },
   ];
 }
 
-/**
- * Expands line point array into its concrete entries.
- */
 function expandLinePointArray(
   args: Expr[],
   span: ASTSourceSpan,
@@ -200,15 +117,13 @@ function expandLinePointArray(
   }));
 }
 
-/**
- * Parses path arc from the supplied source into the paths representation.
- */
+/** Invalid arcs retain a cursor endpoint so later segments can still be parsed. */
 function parsePathArc(p: Parser): PathSegment {
   const start = p.advance().span;
   p.expect('LPAREN');
-  const args = parseArcArgs(p);
+  const arc = parseArcArgs(p);
   p.expect('RPAREN');
-  const arc = normalizeArcArgs(args);
+
   if (!arc) {
     p.addError(
       'arc() in path() expects an endpoint, two endpoints, or an endpoint/radius pair. Use point tuples for explicit endpoints.',
@@ -234,34 +149,9 @@ function parsePathArc(p: Parser): PathSegment {
   };
 }
 
-/**
- * Parses path close from the supplied source into the paths representation.
- */
 function parsePathClose(p: Parser): PathSegment {
   const start = p.advance().span;
   p.expect('LPAREN');
   p.expect('RPAREN');
   return { kind: 'close', span: p.spanFrom(start) };
-}
-
-/**
- * Returns whether the input meets the `close call start` condition.
- */
-function isCloseCallStart(p: Parser): boolean {
-  return (
-    p.peek().kind === 'IDENT' &&
-    p.peek().value === 'close' &&
-    p.peek(1).kind === 'LPAREN'
-  );
-}
-
-/**
- * Returns whether the input meets the `move call start` condition.
- */
-function isMoveCallStart(p: Parser): boolean {
-  return (
-    p.peek().kind === 'IDENT' &&
-    p.peek().value === 'move' &&
-    p.peek(1).kind === 'LPAREN'
-  );
 }

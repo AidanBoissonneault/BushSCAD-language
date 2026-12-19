@@ -1,16 +1,6 @@
-/**
- * @author Aidan Boissonneault
- * @file parse-ordered-args.ts
- * @purpose Parses ordered args for the expressions in parser package.
- * @last-edited October 6, 2026
- */
-
 import type { Expr } from '@bushscad/ir';
 import type { Parser } from '../core/parser.js';
 
-/**
- * Ordered arg slot, including name, aliases, enum values, required, and positional.
- */
 type OrderedArgSlot<Name extends string> = {
   name: Name;
   aliases?: readonly string[];
@@ -19,28 +9,19 @@ type OrderedArgSlot<Name extends string> = {
   positional?: boolean;
 };
 
-/**
- * Defines the generic `ParsedOrderedArgs` contract parameterized by Name for the expressions layer.
- */
 type ParsedOrderedArgs<Name extends string> = Partial<Record<Name, Expr>>;
 
-/**
- * Parses a mixed positional/named expression list into canonical slots.
- * M40 lets built-in value arguments omit labels while preserving the existing
- * typed AST. This helper centralizes slot filling, alias handling, and recovery
- * diagnostics so each built-in parser only names its meaningful parameters.
- */
+/** Mixed labels and positional values share slots. Leave a trailing placement for the sketch parser. */
 export function parseOrderedExprArgs<Name extends string>(
   p: Parser,
   callName: string,
   slots: readonly OrderedArgSlot<Name>[],
 ): ParsedOrderedArgs<Name> {
   const result: ParsedOrderedArgs<Name> = {};
-  const aliasToName = buildAliasMap(slots);
 
   while (!p.check('RPAREN', 'EOF')) {
     if (isNamedArgStart(p)) {
-      parseNamedArg(p, callName, aliasToName, result);
+      parseNamedArg(p, callName, slots, result);
     } else {
       parsePositionalArg(p, callName, slots, result);
     }
@@ -60,39 +41,31 @@ export function parseOrderedExprArgs<Name extends string>(
   return result;
 }
 
-/**
- * Builds alias map from the supplied inputs.
- */
-function buildAliasMap<Name extends string>(
+/** These signatures are short. Search backwards to preserve last-label precedence without building a map per call. */
+function canonicalName<Name extends string>(
   slots: readonly OrderedArgSlot<Name>[],
-): Map<string, Name> {
-  const aliasToName = new Map<string, Name>();
-  for (const slot of slots) {
-    aliasToName.set(slot.name, slot.name);
-    for (const alias of slot.aliases ?? []) aliasToName.set(alias, slot.name);
+  label: string,
+): Name | undefined {
+  for (let i = slots.length - 1; i >= 0; i--) {
+    const slot = slots[i];
+    if (slot.name === label || slot.aliases?.includes(label)) return slot.name;
   }
-  return aliasToName;
 }
 
-/**
- * Returns whether the input meets the `named arg start` condition.
- */
 function isNamedArgStart(p: Parser): boolean {
   return p.isNamedArgToken(p.peek()) && p.peek(1).kind === 'COLON';
 }
 
-/**
- * Parses named arg from the supplied source into the expressions representation.
- */
+/** Consume the value before reporting a bad label to preserve nested diagnostics. */
 function parseNamedArg<Name extends string>(
   p: Parser,
   callName: string,
-  aliasToName: Map<string, Name>,
+  slots: readonly OrderedArgSlot<Name>[],
   result: ParsedOrderedArgs<Name>,
 ): void {
   const nameToken = p.advance();
-  p.advance(); // COLON
-  const canonical = aliasToName.get(nameToken.value);
+  p.advance();
+  const canonical = canonicalName(slots, nameToken.value);
   const value = p.parseExpr();
   if (!canonical) {
     p.addError(
@@ -111,31 +84,30 @@ function parseNamedArg<Name extends string>(
   result[canonical] = value;
 }
 
-/**
- * Parses positional arg from the supplied source into the expressions representation.
- */
+/** Bare enum values take priority over the next free positional slot, even when duplicated. */
 function parsePositionalArg<Name extends string>(
   p: Parser,
   callName: string,
   slots: readonly OrderedArgSlot<Name>[],
   result: ParsedOrderedArgs<Name>,
 ): void {
-  const enumSlot = bareEnumSlot(p, slots, result, false);
-  if (enumSlot) {
-    result[enumSlot.name] = p.parseExpr();
-    return;
+  const token = p.peek();
+  if (token.kind === 'IDENT') {
+    const name = enumSlot(slots, result, token.value);
+    if (name !== undefined) {
+      if (result[name]) {
+        p.advance();
+        p.addError(
+          `${callName}() got duplicate argument '${name}'`,
+          token.span,
+        );
+      } else result[name] = p.parseExpr();
+      return;
+    }
   }
-  const duplicateEnum = bareEnumSlot(p, slots, result, true);
-  if (duplicateEnum) {
-    const token = p.advance();
-    p.addError(
-      `${callName}() got duplicate argument '${duplicateEnum.name}'`,
-      token.span,
-    );
-    return;
-  }
-
-  const slot = nextPositionalSlot(slots, result);
+  const slot = slots.find(
+    (candidate) => candidate.positional !== false && !result[candidate.name],
+  );
   const value = p.parseExpr();
   if (!slot) {
     p.addError(
@@ -147,50 +119,26 @@ function parsePositionalArg<Name extends string>(
   result[slot.name] = value;
 }
 
-/**
- * Handles bare enum slot in the expressions flow.
- */
-function bareEnumSlot<Name extends string>(
-  p: Parser,
+/** Prefer an unclaimed enum slot if two parameters admit the same spelling. */
+function enumSlot<Name extends string>(
   slots: readonly OrderedArgSlot<Name>[],
   result: ParsedOrderedArgs<Name>,
-  alreadyParsed: boolean,
-): OrderedArgSlot<Name> | null {
-  if (p.peek().kind !== 'IDENT') return null;
-  const value = p.peek().value;
-  return (
-    slots.find(
-      (slot) =>
-        slot.enumValues?.includes(value) &&
-        slot.positional === false &&
-        Boolean(result[slot.name]) === alreadyParsed,
-    ) ?? null
-  );
+  value: string,
+): Name | undefined {
+  let duplicate: Name | undefined;
+  for (const slot of slots) {
+    if (slot.positional !== false || !slot.enumValues?.includes(value))
+      continue;
+    if (!result[slot.name]) return slot.name;
+    duplicate ??= slot.name;
+  }
+  return duplicate;
 }
 
-/**
- * Handles next positional slot in the expressions flow.
- */
-function nextPositionalSlot<Name extends string>(
-  slots: readonly OrderedArgSlot<Name>[],
-  parsed: ParsedOrderedArgs<Name>,
-): OrderedArgSlot<Name> | null {
-  return (
-    slots.find((slot) => slot.positional !== false && !parsed[slot.name]) ??
-    null
-  );
-}
-
-/**
- * Handles positional slot count in the expressions flow.
- */
 function positionalSlotCount(slots: readonly OrderedArgSlot<string>[]): number {
   return slots.filter((slot) => slot.positional !== false).length;
 }
 
-/**
- * Handles missing arg stub in the expressions flow.
- */
 function missingArgStub(p: Parser): Expr {
   const span = p.peek().span;
   return { kind: 'number', value: 0, span };

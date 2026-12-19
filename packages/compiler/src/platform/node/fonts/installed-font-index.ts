@@ -29,7 +29,7 @@ export function installedFontIndex(): Map<string, string> {
 /**
  * Handles installed font directories in the platform node flow.
  */
-function installedFontDirectories(): string[] {
+export function installedFontDirectories(): string[] {
   if (process.platform === 'win32')
     return [
       join(process.env['WINDIR'] ?? 'C:/Windows', 'Fonts'),
@@ -51,7 +51,9 @@ function installedFontDirectories(): string[] {
 /**
  * Handles index font directories in the platform node flow.
  */
-export function indexFontDirectories(roots: readonly string[]): Map<string, string> {
+export function indexFontDirectories(
+  roots: readonly string[],
+): Map<string, string> {
   const index = new Map<string, string>();
   const pending = roots.filter(existsSync);
   while (pending.length > 0) {

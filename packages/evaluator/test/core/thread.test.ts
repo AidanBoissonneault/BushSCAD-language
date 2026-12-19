@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file thread.test.ts
- * @purpose Tests thread behavior in the core in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type { IRThread } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { evalOk, opsOfKind } from './test-support.js';

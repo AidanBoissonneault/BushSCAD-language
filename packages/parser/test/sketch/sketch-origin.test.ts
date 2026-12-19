@@ -1,22 +1,8 @@
-/**
- * @author Aidan Boissonneault
- * @file sketch-origin.test.ts
- * @purpose Tests sketch origin behavior in the sketch in parser package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import type { SketchDecl } from '@bushscad/ir';
 import { parse } from '../../src/core/parser.js';
 
-/**
- * Parses ok from the supplied source into the sketch representation.
- */
-function parseOk(source: string) {
-  const result = parse(source, 'sketch-origin.bscd');
-  expect(result.errors.map((error) => error.message)).toEqual([]);
-  return result.ast.statements as SketchDecl[];
-}
+import { parseOk } from '../fixtures/parse.js';
 
 describe('sketch origin parsing', () => {
   it('parses named and bare origins on built-in sketch primitives', () => {
@@ -29,7 +15,7 @@ describe('sketch origin parsing', () => {
         'sketch e = polygon([(0, 0), (10, 0), (5, 8)], corner);',
         "sketch f = word('A', size: 8, origin: corner);",
       ].join('\n'),
-    );
+    ).statements as SketchDecl[];
 
     const origins = sketches.map((sketch) =>
       'origin' in sketch.primitive ? sketch.primitive.origin : undefined,
@@ -44,6 +30,19 @@ describe('sketch origin parsing', () => {
     ]);
   });
 
+  it('reserves explicit word defaults and validates duplicate alignments first', () => {
+    const result = parse(
+      'sketch plate = word("a",size:8,4,align:center,align:bad);',
+      'test.bscd',
+    );
+    expect(result.errors.map((e) => e.message)).toEqual([
+      "word() align must be 'center', 'left', or 'right'",
+      "word() got duplicate argument 'align'",
+    ]);
+    expect(result.ast.statements[0]).toMatchObject({
+      primitive: { size: { value: 8 }, font: { value: 4 }, align: 'center' },
+    });
+  });
   it('rejects block-style profile sketches', () => {
     const result = parse(
       'sketch p = { line edge from (0, 0) to (10, 0); };',

@@ -1,3 +1,4 @@
+import { parseComparisonOptions } from './comparison-request.js';
 /**
  * @author Aidan Boissonneault
  * @file request-parser.ts
@@ -42,12 +43,15 @@ const REQUEST_KEYS = new Set([
   'componentCacheMaxSizeMb',
   'automaticallyAssignCacheBreakpoints',
   'cacheBreakpoints',
+  'comparisonBase',
+  'comparisonArtifactCache',
 ]);
 const REQUEST_KINDS = new Set<unknown>([
   'check',
   'preview',
   'export',
   'exportDrawings',
+  'compare',
 ]);
 
 /**
@@ -115,6 +119,19 @@ export function parseCompilerRequest(
   );
   assertPreviewControls(kind, [cursorOpIndex, suppressedOpIndices, occtTrace]);
 
+  const comparisonOptions = parseComparisonOptions(
+    raw,
+    kind,
+    rootPath,
+    Boolean(overlays || engine || Object.keys(cacheOptions).length),
+    {
+      absolute: (value, label) => absolutePath(value, label, policy),
+      within: (root, file) =>
+        assertWithin(root, file, 'Comparison base file', policy),
+      allowed: (path) => policy.assertPathAllowed?.(path),
+    },
+  );
+
   return {
     kind,
     filePath,
@@ -129,6 +146,7 @@ export function parseCompilerRequest(
     ...(engine ? { engine } : {}),
     ...(drawingOutputMode ? { drawingOutputMode } : {}),
     ...cacheOptions,
+    ...comparisonOptions,
   };
 }
 
