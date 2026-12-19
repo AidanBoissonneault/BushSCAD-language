@@ -1,31 +1,42 @@
-/**
- * @author Aidan Boissonneault
- * @file named-sketch-dimensions.test.ts
- * @purpose Tests named sketch dimensions behavior in the sketch in resolver package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
-import { parse } from '@bushscad/parser';
-import { resolve } from '../../src/index.js';
-
-/**
- * Handles errors for in the sketch flow.
- */
-function errorsFor(source: string): string[] {
-  const parsed = parse(source, 'named-dimensions.bscd');
-  expect(parsed.errors.map((error) => error.message)).toEqual([]);
-  return resolve(
-    parsed.ast,
-    'named-dimensions.bscd',
-    () => null,
-  ).errors.map((error) => error.message);
-}
+import { resolveErrors } from '../core/test-support.js';
 
 describe('named sketch dimension resolution', () => {
+  it('keeps local measurements out of label coordinates', () => {
+    expect(
+      resolveErrors(`
+sketch p = path(
+  a = line((0,0), (2,2)),
+  constraint(a, length, widthLocal) as extra,
+  dimension a.length at (widthLocal,1) as widthLocal
+);
+`),
+    ).toEqual(["Undefined variable 'widthLocal'"]);
+  });
+
+  it('distinguishes axes, origin and endpoints before reporting point-pair roles', () => {
+    expect(
+      resolveErrors(`
+sketch p = path(
+  seg = line((0,0), (2,2)),
+  constraint(seg.end, vertical, origin.x_axis),
+  constraint(origin, midpoint, seg),
+  constraint(ghost.start, horizontal, ghost.end)
+);
+`),
+    ).toEqual([
+      'Vertical point-pair reference must be a named point or segment endpoint',
+      'Midpoint constraint target must be a named point or segment endpoint',
+      "Constraint target 'ghost.start' not found in path",
+      "Constraint reference 'ghost.end' not found in path",
+      'Horizontal point-pair target must be a named point or segment endpoint',
+      'Horizontal point-pair reference must be a named point or segment endpoint',
+    ]);
+  });
+
   it('allows order-independent local references', () => {
     expect(
-      errorsFor(`
+      resolveErrors(`
 sketch profile = path(
   base = line((0, 0), (20, 0)),
   side = line((20, 10)),
@@ -36,7 +47,7 @@ sketch profile = path(
   });
 
   it('diagnoses duplicate names, visible binding collisions, and cycles', () => {
-    const errors = errorsFor(`
+    const errors = resolveErrors(`
 var width = 20;
 sketch profile = path(
   a = line((0, 0), (10, 0)),
@@ -58,7 +69,7 @@ sketch profile = path(
   });
 
   it('validates midpoint point and segment roles', () => {
-    const errors = errorsFor(`
+    const errors = resolveErrors(`
 sketch profile = path(
   base = line((0, 0), (20, 0)),
   side = line((20, 10)),
@@ -74,7 +85,7 @@ sketch profile = path(
   });
 
   it('validates unary segment and binary point axis-alignment roles', () => {
-    const errors = errorsFor(`
+    const errors = resolveErrors(`
 sketch profile = path(
   base = line((0, 0), (20, 0)),
   side = line((20, 10)),
@@ -94,7 +105,7 @@ sketch profile = path(
 
   it('accepts point-pair axis alignment, including the sketch origin', () => {
     expect(
-      errorsFor(`
+      resolveErrors(`
 sketch profile = path(
   base = line((0, 0), (20, 0)),
   side = line((20, 10)),

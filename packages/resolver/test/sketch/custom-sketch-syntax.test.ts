@@ -1,31 +1,20 @@
-/**
- * @author Aidan Boissonneault
- * @file custom-sketch-syntax.test.ts
- * @purpose Tests custom sketch syntax behavior in the sketch in resolver package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
-import { parse } from '@bushscad/parser';
-import { resolve } from '../../src/index.js';
-
-/**
- * Handles no files in the sketch flow.
- */
-const noFiles = () => null;
-
-/**
- * Resolves errors against the current scope and reports unresolved references.
- */
-function resolveErrors(source: string): string[] {
-  const parsed = parse(source, 'custom-sketch.bscd');
-  expect(parsed.errors.map((error) => error.message)).toEqual([]);
-  return resolve(parsed.ast, 'custom-sketch.bscd', noFiles).errors.map(
-    (error) => error.message,
-  );
-}
+import { resolveErrors } from '../core/test-support.js';
 
 describe('custom sketch syntax resolution', () => {
+  it('finds endpoints on the collision-suffixed segment', () => {
+    expect(
+      resolveErrors(`
+sketch profile = path(
+  edge = line((0,0), (2,2)),
+  edge = line((1,1), (2,2)),
+  constraint(edge_2.end, fixed),
+  constraint(edge_3.start, fixed)
+);
+`),
+    ).toEqual(["Constraint target 'edge_3.start' not found in path"]);
+  });
+
   it('records named path segments for generated geometry references', () => {
     const errors = resolveErrors(`
 part p {

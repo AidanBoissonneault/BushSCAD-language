@@ -1,244 +1,171 @@
-/**
- * @author Aidan Boissonneault
- * @file resolve-sketch-annotations.ts
- * @purpose Resolves sketch annotations for the sketch in resolver package.
- * @last-edited October 6, 2026
- */
-
-import type { ConstraintDecl, Expr, SketchDimensionDecl } from '@bushscad/ir';
+import type {
+  ConstraintDecl,
+  Expr,
+  PathSketchPrimitive,
+  SketchDimensionDecl,
+} from '@bushscad/ir';
+import { addError } from '../core/errors.js';
 import { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
-import { addError } from '../core/errors.js';
 import { resolveExpr } from '../references/expressions.js';
-import { isKnownSketchName } from './sketch-references.js';
 import { resolveSketchPoint } from './resolve-points.js';
 
-/**
- * Input for sketch annotation, including constraints, dimensions, segment names, point names,
- * and container.
- */
-type SketchAnnotationInput = {
-  constraints: ConstraintDecl[];
-  dimensions: SketchDimensionDecl[];
-  segmentNames: Set<string>;
-  pointNames: Set<string>;
-  container: 'path';
-};
+type Annotation = ConstraintDecl | SketchDimensionDecl;
 
-/**
- * Resolves sketch annotations and their order-independent local scalar names.
- * Driving expressions may use any named dimension in the same sketch. They
- * therefore need a local scope collected before expressions are resolved,
- * rather than declaration-order mutation of the enclosing model scope.
- */
+/** Driving expressions see all named dimensions, regardless of order.
+ * Label coordinates resolve in the enclosing scope, outside those bindings. */
 export function resolveSketchAnnotations(
-  input: SketchAnnotationInput,
+  path: PathSketchPrimitive,
+  segments: ReadonlySet<string>,
   scope: Scope,
   state: State,
 ): void {
-  const allNames = new Set([...input.segmentNames, ...input.pointNames]);
-  const local = new Scope(scope);
-  const dimensionNames = collectDimensionNames(input, scope, state);
-  for (const name of dimensionNames) local.define(name, 'binding');
+  if (!path.constraints.length && !path.dimensions.length) return;
+  const names = new Set<string>();
+  collectNames(path.constraints, names, scope, state);
+  collectNames(path.dimensions, names, scope, state);
+  const local = names.size ? new Scope(scope) : scope;
+  for (const name of names) local.define(name, 'binding');
 
-  for (const constraint of input.constraints) {
-    validateTarget(
-      constraint.target,
-      allNames,
-      'Constraint target',
-      constraint.span,
-      input.container,
-      state,
-    );
-    if (constraint.ref) {
-      validateTarget(
-        constraint.ref,
-        allNames,
-        'Constraint reference',
-        constraint.span,
-        input.container,
-        state,
-      );
-    }
-    validateMidpoint(constraint, input, state);
-    validateAxisAlignment(constraint, input, state);
+  for (const constraint of path.constraints) {
+    validateTargets(constraint, segments, state);
+    if (constraint.constraint === 'midpoint')
+      validateMidpoint(constraint, segments, state);
+    else validateAxisAlignment(constraint, segments, state);
     if (constraint.value) resolveExpr(constraint.value, local, state);
     if (constraint.label) resolveSketchPoint(constraint.label, scope, state);
   }
-  for (const dimension of input.dimensions) {
-    validateTarget(
-      dimension.target,
-      allNames,
-      'Dimension target',
-      dimension.span,
-      input.container,
-      state,
-    );
-    if (dimension.ref) {
-      validateTarget(
-        dimension.ref,
-        allNames,
-        'Dimension reference',
-        dimension.span,
-        input.container,
-        state,
-      );
-    }
+  for (const dimension of path.dimensions) {
+    validateTargets(dimension, segments, state);
     resolveSketchPoint(dimension.label, scope, state);
   }
-  reportDimensionCycles(input.constraints, dimensionNames, state);
+  if (names.size) reportDimensionCycles(path.constraints, names, state);
 }
 
-/**
- * Validates the two supported horizontal/vertical forms.
- * A unary constraint orients a segment, while the optional-reference form
- * aligns two points on one Cartesian axis. Keeping their roles explicit avoids
- * silently treating a point name as a missing segment in the solver.
- */
-function validateAxisAlignment(
-  constraint: ConstraintDecl,
-  input: SketchAnnotationInput,
+/** A misspelled endpoint must not become valid merely because its suffix
+ * looks like a point. Test the owner without building two keys per segment. */
+function isEndpoint(name: string, segments: ReadonlySet<string>): boolean {
+  if (name.endsWith('.start')) return segments.has(name.slice(0, -6));
+  return name.endsWith('.end') && segments.has(name.slice(0, -4));
+}
+
+function isKnownTarget(name: string, segments: ReadonlySet<string>): boolean {
+  return (
+    segments.has(name) ||
+    name === 'origin' ||
+    name === 'origin.x_axis' ||
+    name === 'origin.y_axis' ||
+    isEndpoint(name, segments)
+  );
+}
+
+/** Report both unknown names before checking the constraint's point or segment roles. */
+function validateTargets(
+  { kind, target, ref, span }: Annotation,
+  segments: ReadonlySet<string>,
   state: State,
 ): void {
-  if (
-    constraint.constraint !== 'horizontal' &&
-    constraint.constraint !== 'vertical'
-  ) {
-    return;
-  }
-  if (!constraint.ref) {
-    if (!input.segmentNames.has(constraint.target)) {
+  const label = kind === 'constraint' ? 'Constraint' : 'Dimension';
+  if (!isKnownTarget(target, segments))
+    addError(state, `${label} target '${target}' not found in path`, span);
+  if (ref && !isKnownTarget(ref, segments))
+    addError(state, `${label} reference '${ref}' not found in path`, span);
+}
+
+/** Unary alignment orients one segment. A point pair can include the
+ * origin but neither axis is itself a point. */
+function validateAxisAlignment(
+  { constraint, target, ref, span }: ConstraintDecl,
+  segments: ReadonlySet<string>,
+  state: State,
+): void {
+  if (constraint !== 'horizontal' && constraint !== 'vertical') return;
+  const label = constraint === 'horizontal' ? 'Horizontal' : 'Vertical';
+  if (!ref) {
+    if (!segments.has(target))
       addError(
         state,
-        `${axisConstraintLabel(constraint)} constraint target must be a segment when no reference is provided`,
-        constraint.span,
+        `${label} constraint target must be a segment when no reference is provided`,
+        span,
       );
-    }
     return;
   }
-  if (!isSketchPoint(constraint.target, input.pointNames)) {
+  if (!isAlignmentPoint(target, segments))
     addError(
       state,
-      `${axisConstraintLabel(constraint)} point-pair target must be a named point or segment endpoint`,
-      constraint.span,
+      `${label} point-pair target must be a named point or segment endpoint`,
+      span,
     );
-  }
-  if (!isSketchPoint(constraint.ref, input.pointNames)) {
+  if (!isAlignmentPoint(ref, segments))
     addError(
       state,
-      `${axisConstraintLabel(constraint)} point-pair reference must be a named point or segment endpoint`,
-      constraint.span,
+      `${label} point-pair reference must be a named point or segment endpoint`,
+      span,
+    );
+}
+
+function isAlignmentPoint(
+  name: string,
+  segments: ReadonlySet<string>,
+): boolean {
+  return name === 'origin' || isEndpoint(name, segments);
+}
+
+/** Midpoint constrains a segment endpoint to another segment, excluding the origin. */
+function validateMidpoint(
+  { target, ref, span }: ConstraintDecl,
+  segments: ReadonlySet<string>,
+  state: State,
+): void {
+  if (!isEndpoint(target, segments)) {
+    addError(
+      state,
+      'Midpoint constraint target must be a named point or segment endpoint',
+      span,
     );
   }
+  if (!ref || !segments.has(ref))
+    addError(state, 'Midpoint constraint reference must be a segment', span);
 }
 
-/**
- * Builds the axis data required by the current operation.
- */
-function axisConstraintLabel(constraint: ConstraintDecl): string {
-  return constraint.constraint === 'horizontal' ? 'Horizontal' : 'Vertical';
-}
-
-/**
- * Returns whether the input meets the `sketch point` condition.
- */
-function isSketchPoint(name: string, pointNames: Set<string>): boolean {
-  return name === 'origin' || pointNames.has(name);
-}
-
-/**
- * Collects dimension names from the supplied values.
- */
-function collectDimensionNames(
-  input: SketchAnnotationInput,
+/** Driving and display dimensions share one namespace. An invalid declaration
+ * must not hide an enclosing variable or claim the name from a later one. */
+function collectNames(
+  annotations: readonly Annotation[],
+  names: Set<string>,
   scope: Scope,
   state: State,
-): Set<string> {
-  const names = new Set<string>();
-  for (const annotation of [...input.constraints, ...input.dimensions]) {
-    if (!annotation.name) continue;
+): void {
+  for (const annotation of annotations) {
+    const { name, span } = annotation;
+    if (!name) continue;
     if (annotation.kind === 'constraint' && !isDimensional(annotation)) {
       addError(
         state,
         'Only dimensional constraints can have a scalar name',
-        annotation.span,
+        span,
       );
-      continue;
-    }
-    if (names.has(annotation.name)) {
+    } else if (names.has(name)) {
+      addError(state, `Duplicate sketch dimension name '${name}'`, span);
+    } else if (scope.lookup(name) !== null) {
       addError(
         state,
-        `Duplicate sketch dimension name '${annotation.name}'`,
-        annotation.span,
+        `Sketch dimension name '${name}' conflicts with a visible binding`,
+        span,
       );
-      continue;
+    } else {
+      names.add(name);
     }
-    if (scope.lookup(annotation.name) !== null) {
-      addError(
-        state,
-        `Sketch dimension name '${annotation.name}' conflicts with a visible binding`,
-        annotation.span,
-      );
-      continue;
-    }
-    names.add(annotation.name);
-  }
-  return names;
-}
-
-/**
- * Validates target and reports any violations.
- */
-function validateTarget(
-  target: string,
-  names: Set<string>,
-  label: string,
-  span: import('@bushscad/ir').ASTSourceSpan,
-  container: SketchAnnotationInput['container'],
-  state: State,
-): void {
-  if (!isKnownSketchName(target, names)) {
-    addError(state, `${label} '${target}' not found in ${container}`, span);
   }
 }
 
-/**
- * Validates midpoint and reports any violations.
- */
-function validateMidpoint(
-  constraint: ConstraintDecl,
-  input: SketchAnnotationInput,
-  state: State,
-): void {
-  if (constraint.constraint !== 'midpoint') return;
-  if (!input.pointNames.has(constraint.target)) {
-    addError(
-      state,
-      'Midpoint constraint target must be a named point or segment endpoint',
-      constraint.span,
-    );
-  }
-  if (!constraint.ref || !input.segmentNames.has(constraint.ref)) {
-    addError(
-      state,
-      'Midpoint constraint reference must be a segment',
-      constraint.span,
-    );
-  }
-}
-
-/**
- * Returns whether the input meets the `dimensional` condition.
- */
 function isDimensional(constraint: ConstraintDecl): boolean {
   return ['length', 'distance', 'angle', 'radius', 'diameter'].includes(
     constraint.constraint,
   );
 }
 
-/**
- * Handles report dimension cycles in the sketch flow.
- */
+/** Detect indirect cycles only after every referenced scalar is visible. */
 function reportDimensionCycles(
   constraints: ConstraintDecl[],
   names: Set<string>,
