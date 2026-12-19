@@ -16,10 +16,7 @@ import {
   resolveRadialAxis,
   resolveRadialFrom,
 } from './resolve-radial-references.js';
-import {
-  namedSketchInputs,
-  registerObjectProfileSegments,
-} from '../profile-segments/profile-segments.js';
+import { registerObjectProfileSegments } from '../profile-segments.js';
 
 /**
  * Resolves the sketch, axis, extent, and curve expressions for radial object
@@ -42,7 +39,7 @@ export function resolveRadialOp(
   resolveRadialParameters(op, scope, state);
   resolveRadialCurve(op, scope, state);
   resolveRadialFrom(op, scope, state);
-  registerObjectProfileSegments(objName, namedSketchInputs([op.sketch]), state);
+  registerObjectProfileSegments(objName, op.sketch, state);
 }
 
 /** Resolves a radial operation object while retaining its declared object name. */
@@ -58,4 +55,3 @@ export function resolveRadialObj(
     state,
   );
 }
-

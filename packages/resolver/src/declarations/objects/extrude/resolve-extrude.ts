@@ -3,14 +3,9 @@ import type { Scope } from '../../../core/scope.js';
 import type { State } from '../../../core/types.js';
 import { resolveExpr } from '../../../references/expressions.js';
 import { resolveSketchInput } from '../../../references/operand-inputs.js';
-import {
-  resolveOptionalFrom,
-} from '../shared/resolve-depth-and-from.js';
+import { resolveOptionalFrom } from '../shared/resolve-depth-and-from.js';
 import { validateWrapTarget } from '../wrap/validate-wrap-target.js';
-import {
-  namedSketchInputs,
-  registerObjectProfileSegments,
-} from '../profile-segments/profile-segments.js';
+import { registerObjectProfileSegments } from '../profile-segments.js';
 
 /**
  * Resolves extrude obj against the current scope and reports unresolved references.
@@ -28,9 +23,5 @@ export function resolveExtrudeObj(
   resolveExpr(op.depth, scope, state);
   resolveOptionalFrom(op, scope, state);
   validateWrapTarget('extrude', op.wrap, op.from ?? null, op.span, state);
-  registerObjectProfileSegments(
-    stmt.name,
-    namedSketchInputs([op.sketch]),
-    state,
-  );
+  registerObjectProfileSegments(stmt.name, op.sketch, state);
 }

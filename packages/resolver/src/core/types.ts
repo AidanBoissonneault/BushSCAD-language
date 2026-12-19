@@ -52,7 +52,7 @@ export interface State {
   globalParts: Set<string>;
   globalAnchors: Set<string>;
   selectorAliases: Map<string, ResolvedSelectorKind>;
-  profileSketchSegments: Map<string, Set<string>>;
+  profileSketchSegments: Map<string, ReadonlySet<string>>;
   objectProfiles: Map<string, ObjectProfile>;
   inComponent: boolean;
   inWithinLoop: boolean;

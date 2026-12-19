@@ -4,10 +4,7 @@ import type { State } from '../../../core/types.js';
 import { resolveExpr } from '../../../references/expressions.js';
 import { resolveSketchInput } from '../../../references/operand-inputs.js';
 import { resolveFaceRef } from '../../../references/refs.js';
-import {
-  namedSketchInputs,
-  registerObjectProfileSegments,
-} from '../profile-segments/profile-segments.js';
+import { registerObjectProfileSegments } from '../profile-segments.js';
 
 /**
  * Resolves revolve obj against the current scope and reports unresolved references.
@@ -33,9 +30,5 @@ export function resolveRevolveObj(
       'revolve-axis',
     );
   }
-  registerObjectProfileSegments(
-    stmt.name,
-    namedSketchInputs([op.sketch]),
-    state,
-  );
+  registerObjectProfileSegments(stmt.name, op.sketch, state);
 }

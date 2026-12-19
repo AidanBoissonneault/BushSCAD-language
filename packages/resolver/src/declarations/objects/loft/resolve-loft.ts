@@ -4,10 +4,7 @@ import type { State } from '../../../core/types.js';
 import { addError } from '../../../core/errors.js';
 import { resolveExpr } from '../../../references/expressions.js';
 import { resolveSketchInput } from '../../../references/operand-inputs.js';
-import {
-  namedSketchInputs,
-  registerObjectProfileSegments,
-} from '../profile-segments/profile-segments.js';
+import { registerObjectProfileSegments } from '../profile-segments.js';
 
 /**
  * Resolves loft obj against the current scope and reports unresolved references.
@@ -26,11 +23,7 @@ export function resolveLoftObj(
   }
   resolveExpr(op.height, scope, state);
   resolveLoftGuide(op, scope, state);
-  registerObjectProfileSegments(
-    stmt.name,
-    namedSketchInputs(op.sketches),
-    state,
-  );
+  registerObjectProfileSegments(stmt.name, op.sketches, state);
 }
 
 /**

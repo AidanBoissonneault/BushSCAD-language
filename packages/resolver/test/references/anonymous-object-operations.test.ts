@@ -2,6 +2,28 @@ import { describe, expect, it } from 'vitest';
 import { resolveErrors, resolveOk } from '../core/test-support.js';
 
 describe('anonymous object operation resolution', () => {
+  it.each(['loft(a,b,height:3)', 'extrude([a.first,b.second],4)'])(
+    'combines profile labels without changing source bindings for %s',
+    (operation) => {
+      expect(
+        resolveErrors(`
+sketch a = rect(2,3,right: east);
+sketch b = rect(1,4,left: west);
+obj original = extrude(a,1);
+obj joined = ${operation};
+obj later = extrude(a,2);
+fillet(@joined.east.edges,1);
+fillet(@joined.west.edges,1);
+fillet(@original.west.edges,1);
+fillet(@later.west.edges,1);
+`),
+      ).toEqual([
+        "Unknown named face 'west' on object 'original'",
+        "Unknown named face 'west' on object 'later'",
+      ]);
+    },
+  );
+
   it('resolves inline operations in modifiers and placements', () => {
     resolveOk(`
 part pin { cube(1); }
