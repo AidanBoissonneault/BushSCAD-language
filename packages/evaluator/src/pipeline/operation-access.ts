@@ -207,36 +207,69 @@ function additionalOutputNames(op: IROp): string[] {
   return [];
 }
 
-/** Nested placements may lack selector metadata, so scheduling also needs raw face references. */
+/** Spans, parameter literals, materials and evaluated shapes contain no
+ * placements or selectors. Traversing their coordinate arrays would tie
+ * dependency analysis to sketch complexity. */
+function referenceChild(
+  record: Record<string, unknown>,
+  field: string,
+): object | undefined {
+  if (!Object.hasOwn(record, field)) return;
+  const child = record[field];
+  if (!child || typeof child !== 'object') return;
+  switch (field) {
+    case 'primitive':
+    case 'shape':
+    case 'material':
+    case 'paramSpans':
+    case 'span':
+      return;
+    default:
+      return child;
+  }
+}
+
+/** Scheduling needs raw face references even for placements that lack a
+ * selection. The stack retains the scheduler's reverse field order. */
 function placementOwnerNames(op: IROp): string[] {
   const names: string[] = [];
-  const seen = new Set<unknown>();
-  const pending: unknown[] = [op];
+  const seen = new Set<object>();
+  const pending: object[] = [op];
   while (pending.length > 0) {
-    const value = pending.pop();
-    if (!value || typeof value !== 'object' || seen.has(value)) continue;
+    const value = pending.pop()!;
+    if (seen.has(value)) continue;
     seen.add(value);
     const record = value as Record<string, unknown>;
     if (typeof record.faceRef === 'string')
       names.push(rootName(record.faceRef));
-    pending.push(...Object.values(record));
+    for (const key in record) {
+      // Selection owners have already been recorded in semantic order.
+      if (key === 'selection') continue;
+      const child = referenceChild(record, key);
+      if (child) pending.push(child);
+    }
   }
-  return unique(names);
+  return names;
 }
 
-/** Keep the closest placement so repeated references can be selected independently in the editor. */
+/** Editor links use the first occurrence of a shared target and its closest
+ * placement. Keep their source order independent of scheduling dependencies. */
 function selectionUsages(op: IROp): OperationSelectionUsage[] {
   const usages: OperationSelectionUsage[] = [];
-  const seen = new Set<unknown>();
-  const visit = (value: unknown, placement?: IRPlacement): void => {
-    if (!value || typeof value !== 'object' || seen.has(value)) return;
+  const seen = new Set<object>();
+  const visit = (value: object, placement?: IRPlacement): void => {
+    if (seen.has(value)) return;
     seen.add(value);
     if (isSelectionTarget(value)) {
       usages.push({ target: value, ...(placement ? { placement } : {}) });
       return;
     }
     const currentPlacement = isPlacement(value) ? value : placement;
-    for (const nested of Object.values(value)) visit(nested, currentPlacement);
+    const record = value as Record<string, unknown>;
+    for (const key in record) {
+      const child = referenceChild(record, key);
+      if (child) visit(child, currentPlacement);
+    }
   };
   visit(op);
   return usages;
@@ -267,6 +300,9 @@ function rootName(value: string): string {
   return dot < 0 ? value : value.slice(0, dot);
 }
 
-function unique(values: readonly string[]): string[] {
-  return [...new Set(values.filter((value) => value.length > 0))];
+function unique(values: string[]): string[] {
+  if (values.length <= 1) return values[0] === '' ? [] : values;
+  const seen = new Set(values);
+  seen.delete('');
+  return [...seen];
 }

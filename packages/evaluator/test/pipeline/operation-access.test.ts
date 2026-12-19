@@ -1,4 +1,9 @@
-import type { IRAssert, IRMirror, IRSolidCut } from '@bushscad/ir';
+import type {
+  IRAssert,
+  IRMirror,
+  IRSolidCut,
+  ResolvedSelectionTarget,
+} from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { operationAccess } from '../../src/index.js';
 
@@ -23,6 +28,48 @@ describe('operation access classification', () => {
     expect(fit.schedulingInputs).toEqual(['housing']);
     expect(fit.schedulingOutputs).toEqual(['bolt_fit']);
     expect(fit.role).toBe('relationship');
+  });
+
+  it('uses the first placement of a shared selection and keeps raw owner order', () => {
+    const selectorSpan = { ...span, endLine: 3, endCol: 10 };
+    const target: ResolvedSelectionTarget = {
+      id: 'first',
+      label: 'plate.top',
+      ownerEntity: 'plate',
+      selectorKind: 'face',
+      topologyKind: 'face',
+      source: { selectorSpan, segmentSpans: [] },
+    };
+    const second = {
+      ...target,
+      id: 'second',
+      label: 'box.top',
+      ownerEntity: 'box',
+    };
+    const selection = {
+      requestedKind: 'face' as const,
+      ownerEntity: 'plate',
+      targets: [target],
+      sourceSpan: selectorSpan,
+    };
+    const placement = { faceRef: 'lower.top', selection };
+    const surfaceBound = {
+      faceRef: 'upper.bottom',
+      selection: { ...selection, targets: [target, second] },
+    };
+    const access = operationAccess({
+      kind: 'sketch',
+      name: 'p',
+      primitive: { kind: 'circle', diameter: 8 },
+      placement,
+      surfaceBound,
+      span,
+    });
+    expect(access.selections).toEqual([
+      { target, placement },
+      { target: second, placement: surfaceBound },
+    ]);
+    expect(access.schedulingInputs).toEqual(['plate', 'box', 'upper', 'lower']);
   });
 
   it('discovers topology reads nested in assertions and mirror planes', () => {
