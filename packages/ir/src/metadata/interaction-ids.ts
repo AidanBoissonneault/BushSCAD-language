@@ -1,21 +1,21 @@
 import type { SourceSpan } from '../shared/ir-core.js';
 
 function normalizedFile(file: string): string {
-  return file.replace(/\\/g, '/');
+  return file.includes('\\') ? file.replaceAll('\\', '/') : file;
+}
+
+/** Missing ends represent a point at the authored start, including column zero. */
+function coordinates(span: SourceSpan): string {
+  return `${span.line}:${span.col}:${span.endLine ?? span.line}:${span.endCol ?? span.col}`;
 }
 
 /** Slash direction must not change identity when a model moves between platforms. */
 export function interactionSpanKey(span: SourceSpan): string {
-  return [
-    normalizedFile(span.file),
-    span.line,
-    span.col,
-    span.endLine ?? span.line,
-    span.endCol ?? span.col,
-  ].join(':');
+  return normalizedFile(span.file) + ':' + coordinates(span);
 }
 
-/** Authored ranges and instance paths stay stable across changes in mesh order. */
+/** Escape fields independently so paths, selectors and instance names can
+ * contain reserved separators without changing the ID's five fields. */
 export function interactionId(
   category: string,
   entrypoint: string,
@@ -23,13 +23,14 @@ export function interactionId(
   logicalName: string,
   instancePath = '',
 ): string {
-  return [
-    category,
-    normalizedFile(entrypoint),
-    interactionSpanKey(span),
-    logicalName,
-    instancePath,
-  ]
-    .map((part) => encodeURIComponent(part))
-    .join('|');
+  const entry = encodeURIComponent(normalizedFile(entrypoint));
+  const source =
+    span.file === entrypoint
+      ? entry
+      : encodeURIComponent(normalizedFile(span.file));
+  const location = source + '%3A' + encodeURIComponent(coordinates(span));
+  const name = encodeURIComponent(logicalName);
+  const instance =
+    logicalName === instancePath ? name : encodeURIComponent(instancePath);
+  return `${encodeURIComponent(category)}|${entry}|${location}|${name}|${instance}`;
 }
