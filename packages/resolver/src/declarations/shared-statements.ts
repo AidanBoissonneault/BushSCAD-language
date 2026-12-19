@@ -10,11 +10,7 @@ import { resolveExpr } from '../references/expressions.js';
 import { resolveChamferDetail } from './chamfer/resolve-chamfer.js';
 import { resolveDraftDetail } from './draft/resolve-draft.js';
 import { resolveFilletDetail } from './fillet/resolve-fillet.js';
-import { resolvePatternLinear } from './pattern-linear/resolve-pattern-linear.js';
-import { resolvePatternRadial } from './pattern-radial/resolve-pattern-radial.js';
-import { resolveMirror } from './mirror/resolve-mirror.js';
-import { resolveRotate } from './rotate/resolve-rotate.js';
-import { resolveTransform } from './transform/resolve-transform.js';
+import { resolveMirror, resolvePattern, resolveTransform } from './transforms.js';
 import { resolveJoint } from './joint/resolve-joint.js';
 
 type Statement = TopLevelStatement | ComponentStatement;
@@ -40,9 +36,9 @@ const handlers: Handlers = {
       addError(state, `Unknown built-in library '${stmt.library}'`, stmt.span);
   },
   fit: (stmt, scope) => scope.define(stmt.fitName, 'fit'),
-  rotate: resolveRotate,
-  patternLinear: resolvePatternLinear,
-  patternRadial: resolvePatternRadial,
+  rotate: resolveTransform,
+  patternLinear: resolvePattern,
+  patternRadial: resolvePattern,
   mirror: resolveMirror,
   transform: resolveTransform,
   assert: (stmt, scope, state) => resolveExpr(stmt.condition, scope, state),

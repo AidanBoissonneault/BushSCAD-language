@@ -3,6 +3,8 @@ import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
 import { addError } from '../core/errors.js';
 
+const INDEX_SUFFIX = /\[\d+\]$/;
+
 /** Indexed instances share their base binding. A local surface shadows even a global solid. */
 export function requireTargetObject(
   target: string,
@@ -11,7 +13,8 @@ export function requireTargetObject(
   span: ASTSourceSpan,
   context: string,
 ): void {
-  const baseTarget = target.replace(/\[\d+\]$/, '');
+  const index = target.endsWith(']') ? target.search(INDEX_SUFFIX) : -1;
+  const baseTarget = index < 0 ? target : target.slice(0, index);
   const kind = scope.lookup(baseTarget);
   if (kind === 'surface') {
     addError(

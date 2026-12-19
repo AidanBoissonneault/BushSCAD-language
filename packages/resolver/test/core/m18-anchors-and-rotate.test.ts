@@ -2,6 +2,35 @@ import { describe, expect, it } from 'vitest';
 import { resolveErrors, resolveOk } from './test-support.js';
 
 describe('M18 anchors and rotate', () => {
+  it('reports the outer command before checking angle and axis references', () => {
+    const errors = resolveErrors(`
+rotate missing turn around shaft.top.center;
+part p {
+    transform(missing, rotate(turn, shaft.top.center));
+    pattern(missing, radial, copies, shaft.top.center);
+}
+`);
+    expect(errors).toEqual([
+      "Undefined object 'missing' in rotate",
+      "Undefined variable 'turn'",
+      "Undefined reference 'shaft'",
+      "Undefined object 'missing' in transform",
+      "Undefined variable 'turn'",
+      "Undefined reference 'shaft'",
+      "Undefined object 'missing' in pattern",
+      "Undefined variable 'copies'",
+      "Undefined reference 'shaft'",
+    ]);
+  });
+
+  it('resolves indexed pattern instances through their base object', () => {
+    resolveOk(`
+obj peg = cube(2);
+pattern(peg, linear, 3, 4);
+part p { transform(peg[1], translate(x: 2)); }
+`);
+  });
+
   it('allows anchors in downstream operations and function arguments', () => {
     resolveOk(`
 fn drill(target) {
