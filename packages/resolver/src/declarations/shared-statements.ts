@@ -1,17 +1,20 @@
-import { addError } from '../core/errors.js';
-import { isKnownBuiltinLibrary } from './resolve-path-declaration.js';
-import { requireTargetObject } from './object-target-validation.js';
-import { resolveDefeature } from './defeature/resolve-defeature.js';
-import { resolveHeal } from './heal/resolve-heal.js';
 import type { ComponentStatement, TopLevelStatement } from '@bushscad/ir';
+import { addError } from '../core/errors.js';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
 import { resolveExpr } from '../references/expressions.js';
-import { resolveChamferDetail } from './chamfer/resolve-chamfer.js';
-import { resolveDraftDetail } from './draft/resolve-draft.js';
-import { resolveFilletDetail } from './fillet/resolve-fillet.js';
-import { resolveMirror, resolvePattern, resolveTransform } from './transforms.js';
 import { resolveJoint } from './joint/resolve-joint.js';
+import {
+  resolveFaceModifier,
+  resolveShapeRepair,
+  resolveSolidModifier,
+} from './modifiers.js';
+import { isKnownBuiltinLibrary } from './resolve-path-declaration.js';
+import {
+  resolveMirror,
+  resolvePattern,
+  resolveTransform,
+} from './transforms.js';
 
 type Statement = TopLevelStatement | ComponentStatement;
 
@@ -24,13 +27,13 @@ type Handlers = {
 };
 
 const handlers: Handlers = {
-  fillet: resolveFilletDetail,
-  chamfer: resolveChamferDetail,
-  draft: resolveDraftDetail,
-  shell: resolveTargetDimensions,
-  thread: resolveTargetDimensions,
-  heal: resolveHeal,
-  defeature: resolveDefeature,
+  fillet: resolveFaceModifier,
+  chamfer: resolveFaceModifier,
+  draft: resolveFaceModifier,
+  shell: resolveSolidModifier,
+  thread: resolveSolidModifier,
+  heal: resolveShapeRepair,
+  defeature: resolveShapeRepair,
   use: (stmt, _scope, state) => {
     if (!isKnownBuiltinLibrary(stmt.library))
       addError(state, `Unknown built-in library '${stmt.library}'`, stmt.span);
@@ -56,18 +59,4 @@ export function resolveSharedStmt<K extends Statement['kind']>(
   if (!resolver) return false;
   resolver(stmt, scope, state);
   return true;
-}
-
-/** Report target errors first, then check every dimension even if the target is missing. */
-function resolveTargetDimensions(
-  stmt: Extract<Statement, { kind: 'shell' | 'thread' }>,
-  scope: Scope,
-  state: State,
-): void {
-  requireTargetObject(stmt.target, scope, state, stmt.span, stmt.kind);
-  if (stmt.kind === 'shell') return resolveExpr(stmt.thickness, scope, state);
-  resolveExpr(stmt.diameter, scope, state);
-  resolveExpr(stmt.pitch, scope, state);
-  if (stmt.length) resolveExpr(stmt.length, scope, state);
-  if (stmt.angle) resolveExpr(stmt.angle, scope, state);
 }

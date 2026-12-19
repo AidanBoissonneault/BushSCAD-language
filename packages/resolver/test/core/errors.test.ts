@@ -4,6 +4,29 @@ import { resolve } from '../../src/index.js';
 import { noFiles, resolveErrors } from './test-support.js';
 
 describe('resolver errors', () => {
+  it('checks the dimension once after all selector members', () => {
+    expect(resolveErrors('fillet(@[missing, other].top.edges, size);')).toEqual(
+      [
+        "Undefined reference 'missing'",
+        "Undefined reference 'other'",
+        "Undefined variable 'size'",
+      ],
+    );
+  });
+
+  it('accepts implicit shape targets and checks each repair parameter', () => {
+    expect(
+      resolveErrors(`
+heal tolerance: tol;
+defeature missing holes smaller_than: limit;
+`),
+    ).toEqual([
+      "Undefined variable 'tol'",
+      "Undefined shape 'missing' in defeature",
+      "Undefined variable 'limit'",
+    ]);
+  });
+
   it('reports missing targets before dimensions at file and part scope', () => {
     const operations = 'shell(box, wall); thread(pin, external, dia, step);';
     const expected = [
