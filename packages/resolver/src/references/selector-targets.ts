@@ -1,5 +1,14 @@
-import type { FaceRef, RepeatableFaceRef } from '@bushscad/ir';
-import { expandRepeatableFaceRef, normalizeReferenceParts } from '@bushscad/ir';
+import type {
+  FaceRef,
+  RepeatableFaceRef,
+  RepeatableSpatialRef,
+  SpatialRef,
+} from '@bushscad/ir';
+import {
+  expandRepeatableFaceRef,
+  expandRepeatableSpatialRef,
+  normalizeReferenceParts,
+} from '@bushscad/ir';
 import type { SelectorTarget } from './types.js';
 
 /** Resolution only reads the chain. Lists and groups need the IR's ordered
@@ -7,12 +16,23 @@ import type { SelectorTarget } from './types.js';
 export function concreteTargets(
   ref: RepeatableFaceRef,
 ): readonly SelectorTarget[] {
-  if (
-    ref.kind === 'faceRef' &&
-    !ref.chain.some((part) => part.kind === 'group')
-  )
-    return [{ ref }];
+  if (ref.kind === 'faceRef' && !hasGroup(ref)) return [{ ref }];
   return expandRepeatableFaceRef(ref).map((item) => ({ ref: item }));
+}
+
+/** Placement offsets must be checked once per expanded anchor. Plain
+ * anchors can be read directly without cloning the position and its chain. */
+export function placementTargets(
+  ref: RepeatableSpatialRef,
+): readonly SpatialRef[] {
+  if (ref.kind === 'faceRefList') return expandRepeatableSpatialRef(ref);
+  const anchor = ref.kind === 'pos' ? ref.anchor : ref;
+  if (Array.isArray(anchor) || !hasGroup(anchor)) return [ref];
+  return expandRepeatableSpatialRef(ref);
+}
+
+function hasGroup(ref: FaceRef): boolean {
+  return ref.chain.some((part) => part.kind === 'group');
 }
 
 /** Literal indices and intersection operands do not introduce a root. */

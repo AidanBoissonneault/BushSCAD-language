@@ -1,12 +1,5 @@
-/**
- * @author Aidan Boissonneault
- * @file refs.ts
- * @purpose Provides refs behavior for the references in resolver package.
- * @last-edited October 6, 2026
- */
-
 import type { ASTSourceSpan, PosRef, RepeatableSpatialRef } from '@bushscad/ir';
-import { expandRepeatableSpatialRef } from '@bushscad/ir';
+import { placementTargets } from './selector-targets.js';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
 import { resolveFaceRef } from './face-refs.js';
@@ -18,23 +11,9 @@ export {
   resolveFaceRef,
   resolveRepeatableFaceRef,
 } from './face-refs.js';
-export {
-  SELECTOR_CONSUMER_COMPATIBILITY,
-  SELECTOR_CONSUMERS,
-  SELECTOR_KINDS,
-  selectorConsumerCompatibility,
-  selectorConsumerDiagnostic,
-} from './selector-compatibility.js';
-export type {
-  SelectorConsumer,
-  SelectorConsumerCompatibilityTable,
-  SelectorConsumption,
-  SelectorKind,
-} from './selector-compatibility.js';
 
-/**
- * Resolves a position reference, including anchor and offset expressions.
- */
+/** Offsets refer to an anchor or coordinate triple. Check the anchor first
+ * so subsequent errors are reported relative to their point of application. */
 export function resolvePosRef(
   ref: PosRef,
   scope: Scope,
@@ -54,9 +33,7 @@ export function resolvePosRef(
   if (ref.offset) resolveExpr(ref.offset, scope, state);
 }
 
-/**
- * Resolves a placement reference regardless of whether it is face or position based.
- */
+/** Each placement target is a separate operation with independent diagnostics. */
 export function resolveFromRef(
   ref: RepeatableSpatialRef,
   scope: Scope,
@@ -65,7 +42,7 @@ export function resolveFromRef(
   resolveExpr: ResolveExprFn,
   consumer: SelectorConsumer = 'placement',
 ): void {
-  for (const concrete of expandRepeatableSpatialRef(ref)) {
+  for (const concrete of placementTargets(ref)) {
     if (concrete.kind === 'faceRef') {
       resolveFaceRef(concrete, scope, state, span, resolveExpr, consumer);
     } else {

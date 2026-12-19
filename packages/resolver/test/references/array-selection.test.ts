@@ -1,14 +1,18 @@
-/**
- * @author Aidan Boissonneault
- * @file array-selection.test.ts
- * @purpose Tests array selection behavior in the references in resolver package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { resolveErrors } from '../core/test-support.js';
 
 describe('array selector resolution', () => {
+  it('checks offsets for each grouped anchor and once for a plain anchor', () => {
+    const missing = ["Undefined variable 'q'", "Undefined variable 'z'"];
+    const prefix = 'obj thing = cube(1);';
+    expect(resolveErrors(prefix + 'place(thing,@thing.top(x:q,y:z));')).toEqual(
+      missing,
+    );
+    expect(
+      resolveErrors(prefix + 'place(thing,@thing.[top,bottom](x:q,y:z));'),
+    ).toEqual([...missing, ...missing]);
+  });
+
   it('resolves every root in grouped and listed selectors', () => {
     const errors = resolveErrors(`
 part p {

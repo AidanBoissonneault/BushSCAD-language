@@ -7,7 +7,7 @@ import {
   SELECTOR_KINDS,
   selectorConsumerCompatibility,
   selectorConsumerDiagnostic,
-} from '../../src/references/refs.js';
+} from '../../src/references/selector-compatibility.js';
 import { noFiles, resolveErrors } from '../core/test-support.js';
 
 describe('selector/consumer compatibility', () => {

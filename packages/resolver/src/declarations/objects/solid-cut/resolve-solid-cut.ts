@@ -3,7 +3,7 @@ import type { Scope } from '../../../core/scope.js';
 import type { State } from '../../../core/types.js';
 import { resolveExpr } from '../../../references/expressions.js';
 import { resolveFromRef } from '../../../references/refs.js';
-import { resolveNamedObjectInput } from '../../../references/operand-inputs.js';
+import { resolveObjectInput } from '../../../references/operand-inputs.js';
 import type { ObjResolver } from '../types.js';
 
 /**
@@ -16,7 +16,7 @@ export function resolveSolidCutOp(
   resolveObj: ObjResolver,
 ): void {
   if (op.tool.kind === 'object') {
-    resolveNamedObjectInput(op.tool.object, scope, state, 'solid cut');
+    resolveObjectInput(op.tool.object, scope, state, 'solid cut');
   } else {
     resolveInlineSolidTool(op.tool.operation, scope, state, resolveObj);
   }

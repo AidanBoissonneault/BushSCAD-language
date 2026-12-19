@@ -2,7 +2,7 @@ import type { ObjDecl } from '@bushscad/ir';
 import type { Scope } from '../../../core/scope.js';
 import type { State } from '../../../core/types.js';
 import { resolveExpr } from '../../../references/expressions.js';
-import { resolveSurfaceInput } from '../../../references/operand-inputs.js';
+import { resolveSurfaceInput } from '../../../geometry/surface.js';
 
 /**
  * Resolves thicken obj against the current scope and reports unresolved references.

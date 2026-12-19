@@ -5,7 +5,7 @@ import { resolveDepthAndFrom } from '../shared/resolve-depth-and-from.js';
 import {
   resolvePathInput,
   resolveSketchInput,
-  resolveThroughTarget,
+  resolveObjectInput,
 } from '../../../references/operand-inputs.js';
 
 /**
@@ -22,6 +22,6 @@ export function resolveSweepCutObj(
   >;
   resolveSketchInput(op.sketch, scope, state, 'sweep cut');
   resolvePathInput(op.path, scope, state, 'sweep cut');
-  resolveThroughTarget(op.through, scope, state, 'sweep cut through');
+  resolveObjectInput(op.through, scope, state, 'sweep cut through');
   resolveDepthAndFrom(op, scope, state);
 }

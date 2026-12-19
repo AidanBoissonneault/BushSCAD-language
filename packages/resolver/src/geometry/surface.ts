@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file surface.ts
- * @purpose Provides surface behavior for the geometry in resolver package.
- * @last-edited October 6, 2026
- */
-
 import type { SurfaceDecl, SurfaceInput, SurfaceOperation } from '@bushscad/ir';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
@@ -47,33 +40,20 @@ function resolveSurfaceDeclOperation(
   resolveExpr(operation.distance, scope, state);
 }
 
-/**
- * Resolves surface input against the current scope and reports unresolved references.
- */
+/** Named inputs must remain open surfaces. Nested inputs validate their
+ * own boundaries and distances before the enclosing operation's distance. */
 export function resolveSurfaceInput(
   input: SurfaceInput,
   scope: Scope,
   state: State,
   context: string,
 ): void {
-  if (input.kind === 'namedSurface') {
-    requireSurface(input.name, scope, state, input.span, context);
-    return;
-  }
-  resolveSurfaceDeclOperation(input.operation, scope, state);
-}
-
-/**
- * Handles require surface in the geometry flow.
- */
-function requireSurface(
-  name: string,
-  scope: Scope,
-  state: State,
-  span: SurfaceDecl['span'],
-  context: string,
-): void {
-  if (scope.lookup(name) !== 'surface') {
-    addError(state, `Undefined surface '${name}' in ${context}`, span);
-  }
+  if (input.kind === 'inlineSurface')
+    return resolveSurfaceDeclOperation(input.operation, scope, state);
+  if (scope.lookup(input.name) !== 'surface')
+    addError(
+      state,
+      `Undefined surface '${input.name}' in ${context}`,
+      input.span,
+    );
 }

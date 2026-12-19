@@ -1,13 +1,7 @@
-/**
- * @author Aidan Boissonneault
- * @file operand-inputs.ts
- * @purpose Provides operand inputs behavior for the references in resolver package.
- * @last-edited October 6, 2026
- */
-
 import type {
   ObjectInput,
   PathInput,
+  PathPrimitive,
   SketchInput,
   ThroughTarget,
 } from '@bushscad/ir';
@@ -16,7 +10,6 @@ import type { State } from '../core/types.js';
 import { addError } from '../core/errors.js';
 import { resolveExpr } from './expressions.js';
 import { resolveSketch } from '../sketch/sketch.js';
-export { resolveSurfaceInput } from '../geometry/surface.js';
 
 /**
  * Resolves a sketch operand by validating either the named sketch or all
@@ -29,25 +22,15 @@ export function resolveSketchInput(
   context: string,
   supportsBodySelection = false,
 ): void {
-  if (input.kind === 'namedSketch') {
-    if (scope.lookup(input.name) === null) {
-      addError(
-        state,
-        `Undefined sketch '${input.name}' in ${context}`,
-        input.span,
-      );
-    }
-    return;
-  }
-  if (input.kind === 'namedSketchBody' || input.kind === 'sketchBodyList') {
-    if (scope.lookup(input.sketchName) === null) {
-      addError(
-        state,
-        `Undefined sketch '${input.sketchName}' in ${context}`,
-        input.span,
-      );
-    }
-    if (!supportsBodySelection) {
+  if (
+    input.kind === 'namedSketch' ||
+    input.kind === 'namedSketchBody' ||
+    input.kind === 'sketchBodyList'
+  ) {
+    const name = input.kind === 'namedSketch' ? input.name : input.sketchName;
+    if (scope.lookup(name) === null)
+      addError(state, `Undefined sketch '${name}' in ${context}`, input.span);
+    if (input.kind !== 'namedSketch' && !supportsBodySelection) {
       addError(
         state,
         `Sketch body selection is not supported in ${context}`,
@@ -90,44 +73,35 @@ export function resolvePathInput(
     }
     return;
   }
-  for (const point of input.primitive.points) {
+  resolvePathPoints(input.primitive, scope, state);
+}
+
+/** Inline and named paths resolve coordinates in the same x, y, z order. */
+export function resolvePathPoints(
+  primitive: PathPrimitive,
+  scope: Scope,
+  state: State,
+): void {
+  for (const point of primitive.points) {
     resolveExpr(point.x, scope, state);
     resolveExpr(point.y, scope, state);
     resolveExpr(point.z, scope, state);
   }
 }
 
-/** Resolves a named object operand; inline object operations are handled by caller. */
-export function resolveNamedObjectInput(
-  input: ObjectInput,
+/** Named tools and through targets must be objects. Inferred targets have
+ * no binding to check, and inline tools are resolved by the cut operation. */
+export function resolveObjectInput(
+  input: ObjectInput | ThroughTarget,
   scope: Scope,
   state: State,
   context: string,
 ): void {
-  if (input.kind === 'namedObject' && scope.lookup(input.name) !== 'obj') {
+  if (input?.kind !== 'namedObject' && input?.kind !== 'namedThrough') return;
+  if (scope.lookup(input.name) !== 'obj')
     addError(
       state,
       `Undefined object '${input.name}' in ${context}`,
       input.span,
     );
-  }
-}
-
-/** Reports an error if a named `through` target does not resolve in scope. */
-export function resolveThroughTarget(
-  through: ThroughTarget,
-  scope: Scope,
-  state: State,
-  context: string,
-): void {
-  if (
-    through?.kind === 'namedThrough' &&
-    scope.lookup(through.name) !== 'obj'
-  ) {
-    addError(
-      state,
-      `Undefined object '${through.name}' in ${context}`,
-      through.span,
-    );
-  }
 }

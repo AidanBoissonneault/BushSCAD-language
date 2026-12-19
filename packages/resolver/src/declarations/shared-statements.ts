@@ -9,7 +9,6 @@ import {
   resolveShapeRepair,
   resolveSolidModifier,
 } from './modifiers.js';
-import { isKnownBuiltinLibrary } from './resolve-path-declaration.js';
 import {
   resolveMirror,
   resolvePattern,
@@ -26,6 +25,13 @@ type Handlers = {
   ) => void;
 };
 
+const KNOWN_BUILTIN_LIBRARY_PREFIXES = [
+  'std.hardware.',
+  'std.printing.',
+  'std.machining.',
+  'std.cutting.',
+];
+
 const handlers: Handlers = {
   fillet: resolveFaceModifier,
   chamfer: resolveFaceModifier,
@@ -35,7 +41,11 @@ const handlers: Handlers = {
   heal: resolveShapeRepair,
   defeature: resolveShapeRepair,
   use: (stmt, _scope, state) => {
-    if (!isKnownBuiltinLibrary(stmt.library))
+    if (
+      !KNOWN_BUILTIN_LIBRARY_PREFIXES.some((prefix) =>
+        stmt.library.startsWith(prefix),
+      )
+    )
       addError(state, `Unknown built-in library '${stmt.library}'`, stmt.span);
   },
   fit: (stmt, scope) => scope.define(stmt.fitName, 'fit'),

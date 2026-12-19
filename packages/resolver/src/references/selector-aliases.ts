@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file selector-aliases.ts
- * @purpose Provides selector aliases behavior for the references in resolver package.
- * @last-edited October 6, 2026
- */
-
 import type { RepeatableSpatialRef } from '@bushscad/ir';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';

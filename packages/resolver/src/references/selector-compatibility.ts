@@ -1,15 +1,5 @@
-/**
- * @author Aidan Boissonneault
- * @file selector-compatibility.ts
- * @purpose Provides selector compatibility behavior for the references in resolver package.
- * @last-edited October 6, 2026
- */
-
 import type { ResolvedSelectorKind } from '@bushscad/ir';
 
-/**
- * Type used for selector kind.
- */
 export type SelectorKind = ResolvedSelectorKind;
 
 export const SELECTOR_KINDS = [
@@ -39,22 +29,9 @@ export const SELECTOR_CONSUMERS = [
   'selection-highlight',
 ] as const;
 
-/**
- * Derives `SelectorConsumer` from `(typeof SELECTOR_CONSUMERS)[number]` to preserve its type
- * relationship in the references layer.
- */
 export type SelectorConsumer = (typeof SELECTOR_CONSUMERS)[number];
 
-/**
- * Accepted values for selector consumption are 'preserve-face-wires', 'bind-to-face-surface',
- * 'use-outer-loop', 'rebuild-classified-loops', 'require-closed-loop', 'derive-face-anchor',
- * 'use-point-anchor', 'derive-edge-anchor', 'use-vertex-anchor', 'derive-boundary-edges',
- * 'infer-object-edges', 'use-selected-edges', 'use-incident-edges', 'use-selected-faces',
- * 'derive-face-axis', 'use-edge-axis', 'measure-by-query', 'preserve-selection',
- * 'validate-one-expanded-member', 'repeat-expanded-members', and
- * 'validate-query-expanded-members'.
- */
-export type SelectorConsumption =
+type SelectorConsumption =
   | 'preserve-face-wires'
   | 'bind-to-face-surface'
   | 'use-outer-loop'
@@ -77,17 +54,12 @@ export type SelectorConsumption =
   | 'repeat-expanded-members'
   | 'validate-query-expanded-members';
 
-/**
- * Lookup from SelectorKind keys to Record<SelectorConsumer, SelectorConsumption | null> values.
- */
-export type SelectorConsumerCompatibilityTable = Record<
+type SelectorConsumerCompatibilityTable = Record<
   SelectorKind,
   Record<SelectorConsumer, SelectorConsumption | null>
 >;
 
-/**
- * Optional fields from Record<SelectorKind, SelectorConsumption> used for consumer policy.
- */
+/** Omitted selectors become explicit null cells when building the table. */
 type ConsumerPolicy = Partial<Record<SelectorKind, SelectorConsumption>>;
 
 const EDGE_MODIFIER_POLICY = {
@@ -220,18 +192,21 @@ export function selectorConsumerDiagnostic(
   consumer: SelectorConsumer,
 ): string | null {
   if (selectorConsumerCompatibility(selector, consumer) !== null) return null;
+  return `${consumer} does not accept ${SELECTOR_LABELS[selector]}; expected ${EXPECTED_LABELS[consumer]}`;
+}
+
+/** Valid alternatives depend only on the policy, so a group of invalid
+ * members need not rebuild the same list for every diagnostic. */
+const EXPECTED_LABELS = Object.fromEntries(
+  SELECTOR_CONSUMERS.map((consumer) => [consumer, expectedLabels(consumer)]),
+);
+
+function expectedLabels(consumer: SelectorConsumer): string {
   const expected = SELECTOR_KINDS.filter(
     (kind) =>
       kind !== 'expanded-selection' &&
       selectorConsumerCompatibility(kind, consumer) !== null,
   ).map((kind) => SELECTOR_LABELS[kind]);
-  return `${consumer} does not accept ${SELECTOR_LABELS[selector]}; expected ${formatExpected(expected)}`;
-}
-
-/**
- * Formats expected for display or serialization.
- */
-function formatExpected(expected: string[]): string {
   if (expected.length === 1) return expected[0] ?? '';
   return `${expected.slice(0, -1).join(', ')}, or ${expected.at(-1)}`;
 }
