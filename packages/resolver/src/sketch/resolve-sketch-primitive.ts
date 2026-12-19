@@ -5,7 +5,7 @@ import type { State } from '../core/types.js';
 import { resolveExpr } from '../references/expressions.js';
 import { resolvePathSketch } from './resolve-path-sketch.js';
 import { resolveSketchPoint } from './resolve-points.js';
-import { inheritSketchSegmentNames } from './sketch-reference-segments.js';
+import { inheritSketchSegmentNames } from './sketch-segment-names.js';
 
 export type CompoundSketch = Extract<
   SketchPrimitive,

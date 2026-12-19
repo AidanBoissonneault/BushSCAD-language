@@ -3,6 +3,7 @@ import type {
   ObjectOperation,
   Program,
   ResolvedSelectorKind,
+  SketchPrimitive,
 } from '@bushscad/ir';
 import type { Scope } from './scope.js';
 
@@ -52,7 +53,7 @@ export interface State {
   globalParts: Set<string>;
   globalAnchors: Set<string>;
   selectorAliases: Map<string, ResolvedSelectorKind>;
-  profileSketchSegments: Map<string, ReadonlySet<string>>;
+  profileSketchSegments: Map<string, ReadonlySet<string> | SketchPrimitive>;
   objectProfiles: Map<string, ObjectProfile>;
   inComponent: boolean;
   inWithinLoop: boolean;

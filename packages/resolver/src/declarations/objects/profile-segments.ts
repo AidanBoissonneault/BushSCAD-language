@@ -1,4 +1,5 @@
 import type { SketchInput } from '@bushscad/ir';
+import { getSketchSegmentNames } from '../../sketch/sketch-segment-names.js';
 import type { State } from '../../core/types.js';
 
 /** Profile bindings are snapshots. The sketch resolver replaces its sets
@@ -22,10 +23,10 @@ function sketchSegments(
 ): ReadonlySet<string> | undefined {
   switch (input.kind) {
     case 'namedSketch':
-      return state.profileSketchSegments.get(input.name);
+      return getSketchSegmentNames(input.name, state);
     case 'namedSketchBody':
     case 'sketchBodyList':
-      return state.profileSketchSegments.get(input.sketchName);
+      return getSketchSegmentNames(input.sketchName, state);
     case 'sketchList':
       return mergedSegments(input.items, state);
     case 'inlineSketch':

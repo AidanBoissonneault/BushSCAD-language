@@ -18,13 +18,18 @@ import {
   resolveSketchModifier,
 } from './resolve-sketch-primitive.js';
 import { resolveCompactSketchDimensions } from './resolve-compact-sketch-dimensions.js';
-import { registerSketchSegmentNames } from './sketch-segment-names.js';
+import {
+  combinedSegments,
+  registerLeafSegments,
+  type SegmentKind,
+} from './sketch-segment-names.js';
 
 type Pending = {
   node: CompoundSketch;
   parent?: Pending;
   right?: SketchPrimitive;
   dimensions: boolean;
+  left?: SegmentKind;
 };
 
 /** A long Boolean expression must not consume one JS call frame per term.
@@ -59,8 +64,9 @@ export function resolveSketch(
       node = node.primitive;
     } else {
       resolveSketchPrimitive(node, stmt.name, scope, state);
-      finishOperand(node, stmt, scope, state);
-      pending = completeBranch(pending, stmt, scope, state);
+      const segments = registerLeafSegments(stmt.name, node, state);
+      resolveSketchPlacement(stmt, scope, state);
+      pending = completeBranch(pending, segments, stmt, scope, state);
       if (!pending?.right) return;
       node = pending.right;
       pending.right = undefined;
@@ -73,15 +79,20 @@ export function resolveSketch(
  * keep its left profile visible until the right operand has been checked. */
 function completeBranch(
   pending: Pending | undefined,
+  segments: SegmentKind,
   stmt: SketchDecl,
   scope: Scope,
   state: State,
 ): Pending | undefined {
   while (pending && !pending.right) {
     resolveSketchModifier(pending.node, scope, state);
-    finishOperand(pending.node, stmt, scope, state);
+    segments = combinedSegments(pending.node, pending.left, segments);
+    if (segments === 'named')
+      state.profileSketchSegments.set(stmt.name, pending.node);
+    resolveSketchPlacement(stmt, scope, state);
     pending = pending.parent;
   }
+  if (pending) pending.left = segments;
   return pending;
 }
 
@@ -100,13 +111,11 @@ function reportConflicts(
 
 /** An inline object in the next expression or placement can observe the
  * most recently completed profile, even before the full sketch is bound. */
-function finishOperand(
-  primitive: SketchPrimitive,
+function resolveSketchPlacement(
   stmt: SketchDecl,
   scope: Scope,
   state: State,
 ): void {
-  registerSketchSegmentNames(stmt.name, primitive, state);
   if (!stmt.placement) return;
   resolveFromRef(
     stmt.placement.face,

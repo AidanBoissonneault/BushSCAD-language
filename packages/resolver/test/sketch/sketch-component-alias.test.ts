@@ -2,6 +2,39 @@ import { describe, expect, it } from 'vitest';
 import { resolveErrors, resolveOk } from '../core/test-support.js';
 
 describe('sketch component aliases', () => {
+  it('keeps both ends of a long Boolean sketch selectable without overflowing the stack', () => {
+    const pieces = Array.from(
+      { length: 8000 },
+      (_, i) => `rect(1,2) as item${i}`,
+    );
+    expect(
+      resolveErrors(`
+sketch profile = ${pieces.join(' + ')};
+obj body = extrude(profile,1);
+fillet(@body.item0.left,1);
+fillet(@body.item7999.top,1);
+fillet(@body.item7999.invalid,1);
+`),
+    ).toEqual([
+      "Unknown member 'invalid' on sketch component 'item7999' of object 'body'",
+    ]);
+  });
+
+  it('retains inherited names through empty operands and isolates the source', () => {
+    expect(
+      resolveErrors(`
+sketch source = rect(1,2) as basePlate;
+sketch other = rect(3,2) as tab;
+sketch both = source + (other + circle(1));
+obj joined = extrude(both,1);
+obj original = extrude(source,1);
+fillet(@joined.tab.right,1);
+fillet(@joined.basePlate.top,1);
+fillet(@original.tab.right,1);
+`),
+    ).toEqual(["Unknown named face 'tab' on object 'original'"]);
+  });
+
   it('exposes only completed operands to an inline selector on the same sketch', () => {
     expect(
       resolveErrors(`
