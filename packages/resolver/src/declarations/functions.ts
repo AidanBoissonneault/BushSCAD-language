@@ -1,26 +1,15 @@
-/**
- * @author Aidan Boissonneault
- * @file functions.ts
- * @purpose Provides functions behavior for the declarations in resolver package.
- * @last-edited October 6, 2026
- */
-
 import type { ComponentBody, ComponentStatement, FnDecl } from '@bushscad/ir';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
 import { addError } from '../core/errors.js';
-import { resolveExpr } from '../references/expressions.js';
-import { isSelectorNameValue } from '../references/selector-vars.js';
+import { resolveBindingValue } from '../references/expressions.js';
 import { validateFunctionObjectNames } from './object-name-collisions.js';
 
-/**
- * Resolves function parameter defaults and validates supported return-block shape.
- */
+/** Defaults refer to the defining scope. Body diagnostics are grouped by
+ * collision, return placement and then metadata to preserve their order. */
 export function resolveFn(stmt: FnDecl, scope: Scope, state: State): void {
   for (const param of stmt.params) {
-    if (param.default && !isSelectorNameValue(param.default)) {
-      resolveExpr(param.default, scope, state);
-    }
+    if (param.default) resolveBindingValue(param.default, scope, state);
   }
   validateFunctionObjectNames(stmt.body, state);
   validateFunctionReturnRules(stmt.body, state);

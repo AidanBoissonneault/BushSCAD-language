@@ -3,12 +3,14 @@ import { addError } from '../../core/errors.js';
 import { Scope } from '../../core/scope.js';
 import type { State } from '../../core/types.js';
 import { resolveSurface } from '../../geometry/surface.js';
-import { resolveExpr } from '../../references/expressions.js';
+import {
+  resolveBindingValue,
+  resolveExpr,
+} from '../../references/expressions.js';
 import { resolveFromRef } from '../../references/refs.js';
 import { recordSelectorAlias } from '../../references/selector-aliases.js';
-import { isSelectorNameValue } from '../../references/selector-vars.js';
 import { resolveSketch } from '../../sketch/sketch.js';
-import { resolveCall } from '../call/resolve-call.js';
+import { resolveCall } from '../calls.js';
 import { resolveFor } from '../for/resolve-for.js';
 import { resolveFn } from '../functions.js';
 import { resolveIf } from '../if/resolve-if.js';
@@ -128,9 +130,7 @@ function resolveLocalDeclaration(
 ): void {
   switch (stmt.kind) {
     case 'var':
-      if (!isSelectorNameValue(stmt.value))
-        resolveExpr(stmt.value, scope, state);
-      return;
+      return resolveBindingValue(stmt.value, scope, state);
     case 'sketch':
       return resolveSketch(stmt, scope, state);
     case 'surface':
@@ -162,7 +162,7 @@ function resolveBodyOperation(
       return resolveAnonymousObj(stmt, scope, state);
     case 'objCall':
     case 'callStmt':
-      return resolveCall(stmt.call, stmt.span, scope, state);
+      return resolveCall(stmt, scope, state);
     case 'refObj':
       return resolveObj(
         {

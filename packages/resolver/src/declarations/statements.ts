@@ -1,5 +1,5 @@
-import { resolveTopVar } from './variables/top-level-variable.js';
-import { resolveObjCall } from './call/resolve-object-call.js';
+import { resolveBindingValue } from '../references/expressions.js';
+import { resolveCall } from './calls.js';
 import {
   resolveTopAnchor,
   resolveTopRefPart,
@@ -26,13 +26,13 @@ type Handlers = {
   ) => void;
 };
 const HANDLERS: Handlers = {
-  var: resolveTopVar,
+  var: (stmt, scope, state) => resolveBindingValue(stmt.value, scope, state),
   sketch: resolveSketch,
   surface: resolveSurface,
   path: resolvePathDecl,
   obj: resolveObj,
   anonymousObj: resolveAnonymousObj,
-  objCall: resolveObjCall,
+  objCall: resolveCall,
   place: resolvePlaceStatement,
   anchor: resolveTopAnchor,
   refPart: resolveTopRefPart,

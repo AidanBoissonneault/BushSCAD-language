@@ -2,7 +2,9 @@ import type { BinaryExpr, Expr, FnCallExpr } from '@bushscad/ir';
 import { addError } from '../core/errors.js';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
+import type { ResolveExprFn } from './types.js';
 import {
+  FACE_WORDS,
   resolveFaceRef,
   resolvePosRef,
   resolveRepeatableFaceRef,
@@ -117,13 +119,33 @@ function resolveSpatialExpression(
   }
 }
 
-/** Both expression calls and placements check ordinary positional arguments
- * before named arguments, even when an argument looks like a selector. */
+/** All call forms check positional values first. Only statement calls accept
+ * symbolic face names as arguments without a variable binding. */
 export function resolveArguments(
   call: Pick<FnCallExpr, 'args' | 'namedArgs'>,
   scope: Scope,
   state: State,
+  resolveValue: ResolveExprFn = resolveExpr,
 ): void {
-  for (const arg of call.args) resolveExpr(arg, scope, state);
-  for (const { value } of call.namedArgs) resolveExpr(value, scope, state);
+  for (const arg of call.args) resolveValue(arg, scope, state);
+  for (const { value } of call.namedArgs) resolveValue(value, scope, state);
+}
+
+/** A selector name or all-selector list is symbolic. A mixed list must still
+ * resolve every expression, including names that are also face words. */
+export function resolveBindingValue(
+  expr: Expr,
+  scope: Scope,
+  state: State,
+): void {
+  if (expr.kind === 'identifier' && FACE_WORDS.has(expr.name)) return;
+  if (expr.kind === 'list' && expr.items.every(isSelectorItem)) return;
+  resolveExpr(expr, scope, state);
+}
+
+function isSelectorItem(item: Expr): boolean {
+  return (
+    item.kind === 'string' ||
+    (item.kind === 'identifier' && FACE_WORDS.has(item.name))
+  );
 }
