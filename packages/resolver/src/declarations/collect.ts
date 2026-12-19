@@ -31,7 +31,7 @@ export function collectTopLevel(
         break;
       case 'sketch':
         scope.define(stmt.name, 'sketch');
-        registerSketchSegmentNames(stmt, state);
+        registerSketchSegmentNames(stmt.name, stmt.primitive, state);
         break;
       default:
         collectBodyDeclaration(stmt, scope, state);

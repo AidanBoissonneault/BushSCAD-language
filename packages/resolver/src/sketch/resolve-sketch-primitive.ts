@@ -1,4 +1,4 @@
-import type { Expr, SketchDecl } from '@bushscad/ir';
+import type { Expr, SketchPrimitive } from '@bushscad/ir';
 import { addError } from '../core/errors.js';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
@@ -7,35 +7,37 @@ import { resolvePathSketch } from './resolve-path-sketch.js';
 import { resolveSketchPoint } from './resolve-points.js';
 import { inheritSketchSegmentNames } from './sketch-reference-segments.js';
 
-type Primitive = SketchDecl['primitive'];
+export type CompoundSketch = Extract<
+  SketchPrimitive,
+  { primitive: SketchPrimitive } | { kind: 'sketchBoolean' }
+>;
 
-/** Visit operands in diagnostic order. Nested sketches re-enter the declaration
- * resolver so their dimensions, segment names and placement are processed too. */
-export function resolveSketchPrimitive(
-  stmt: SketchDecl,
+/** Modifier arguments follow the child profile in diagnostic order. */
+export function resolveSketchModifier(
+  p: CompoundSketch,
   scope: Scope,
   state: State,
-  resolveNested: (primitive: Primitive) => void,
 ): void {
-  const p = stmt.primitive;
   switch (p.kind) {
-    case 'sketchBoolean':
-      resolveNested(p.left);
-      return resolveNested(p.right);
-    case 'sketchAlias':
-    case 'sketchConstruction':
-      return resolveNested(p.primitive);
     case 'sketchAt':
-      resolveNested(p.primitive);
-      return resolveSketchPoint([p.x, p.y], scope, state);
+      resolveExpr(p.x, scope, state);
+      return resolveExpr(p.y, scope, state);
     case 'sketchFillet':
+      return resolveExpr(p.radius, scope, state);
     case 'sketchOffset':
-      resolveNested(p.primitive);
-      return resolveExpr(
-        p.kind === 'sketchFillet' ? p.radius : p.distance,
-        scope,
-        state,
-      );
+      return resolveExpr(p.distance, scope, state);
+  }
+}
+
+/** A referenced profile inherits names without exposing its own binding.
+ * Path primitives validate their own local names before registration. */
+export function resolveSketchPrimitive(
+  p: Exclude<SketchPrimitive, CompoundSketch>,
+  name: string,
+  scope: Scope,
+  state: State,
+): void {
+  switch (p.kind) {
     case 'sketchRef':
       if (scope.lookup(p.name) !== 'sketch') {
         addError(
@@ -45,9 +47,9 @@ export function resolveSketchPrimitive(
         );
         return;
       }
-      return inheritSketchSegmentNames(stmt.name, p.name, state);
+      return inheritSketchSegmentNames(name, p.name, state);
     case 'pathSketch':
-      return resolvePathSketch(p, stmt.name, scope, state);
+      return resolvePathSketch(p, name, scope, state);
     case 'splineSketch':
     case 'polygon':
       for (const point of p.points) resolveSketchPoint(point, scope, state);
@@ -68,7 +70,7 @@ export function resolveSketchPrimitive(
 /** Collect scalar inputs in source order, keeping optional dimensions in place. */
 function dimensions(
   p: Extract<
-    Primitive,
+    SketchPrimitive,
     {
       kind:
         | 'rect'

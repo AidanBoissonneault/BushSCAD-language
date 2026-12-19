@@ -10,6 +10,20 @@ function resolved(source: string) {
 }
 
 describe('compact primitive dimension resolution', () => {
+  it('checks nested dimensions before placement coordinates and modifier values', () => {
+    const result = resolved(
+      'sketch s = offset(rect(_,2) at (dx,dy), pad) + circle(2);',
+    );
+    expect(result.errors.map((error) => error.message)).toEqual([
+      "Compact primitive '_' for 'width' requires a following @ dimension assignment",
+      "Compact primitive '_' for 'width' requires a following @ dimension assignment",
+      "Undefined variable '_'",
+      "Undefined variable 'dx'",
+      "Undefined variable 'dy'",
+      "Undefined variable 'pad'",
+    ]);
+  });
+
   it('uses the distance across opposite sides, including reversed aliases', () => {
     const result = resolved(`
 sketch panel = rect(_, _, right: far, left: near);

@@ -1,58 +1,112 @@
-import type { SketchDecl } from '@bushscad/ir';
+import type {
+  SketchDecl,
+  SketchPrimitive,
+  SketchBooleanPrimitive,
+} from '@bushscad/ir';
 import { addError } from '../core/errors.js';
-import {
-  sketchAliasConflicts,
-  type AliasConflicts,
-} from './sketch-component-aliases.js';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
 import { resolveExpr } from '../references/expressions.js';
 import { resolveFromRef } from '../references/refs.js';
-import { resolveSketchPrimitive } from './resolve-sketch-primitive.js';
+import {
+  sketchAliasConflicts,
+  type AliasConflicts,
+} from './sketch-component-aliases.js';
+import {
+  type CompoundSketch,
+  resolveSketchPrimitive,
+  resolveSketchModifier,
+} from './resolve-sketch-primitive.js';
 import { resolveCompactSketchDimensions } from './resolve-compact-sketch-dimensions.js';
 import { registerSketchSegmentNames } from './sketch-segment-names.js';
 
-/** Nested operands must resolve their own dimensions and selectors before the enclosing placement. */
+type Pending = {
+  node: CompoundSketch;
+  parent?: Pending;
+  right?: SketchPrimitive;
+  dimensions: boolean;
+};
+
+/** A long Boolean expression must not consume one JS call frame per term.
+ * Keep the declaration and its placement shared across all operands. */
 export function resolveSketch(
   stmt: SketchDecl,
   scope: Scope,
   state: State,
 ): void {
-  resolveOperand(stmt, scope, state);
-}
-
-/** Group duplicate diagnostics by the Boolean that introduced them, without
- * moving them ahead of that operand's compact dimensions. */
-function resolveOperand(
-  stmt: SketchDecl,
-  scope: Scope,
-  state: State,
-  conflicts?: AliasConflicts,
-): void {
-  resolveCompactSketchDimensions(stmt.primitive, scope, state);
-  if (stmt.primitive.kind === 'sketchBoolean') {
-    conflicts ??= sketchAliasConflicts(stmt.primitive);
-    const errors = conflicts.get(stmt.primitive);
-    if (errors)
-      for (const { path, span } of errors)
-        addError(
-          state,
-          "Duplicate sketch component alias '" + path + "'",
-          span,
-        );
+  let node = stmt.primitive;
+  let pending: Pending | undefined;
+  let conflicts: AliasConflicts | undefined;
+  let dimensions = true;
+  while (true) {
+    const nested: boolean =
+      dimensions && resolveCompactSketchDimensions(node, scope, state);
+    if (node.kind === 'sketchBoolean') {
+      conflicts ??= sketchAliasConflicts(node);
+      reportConflicts(node, conflicts, state);
+      pending = {
+        node,
+        parent: pending,
+        right: node.right,
+        dimensions: nested,
+      };
+      node = node.left;
+      dimensions = nested;
+    } else if ('primitive' in node) {
+      pending = { node, parent: pending, dimensions: nested };
+      // Only placement forwards compact dimensions through a unary operation.
+      dimensions = node.kind !== 'sketchAt' || nested;
+      node = node.primitive;
+    } else {
+      resolveSketchPrimitive(node, stmt.name, scope, state);
+      finishOperand(node, stmt, scope, state);
+      pending = completeBranch(pending, stmt, scope, state);
+      if (!pending?.right) return;
+      node = pending.right;
+      pending.right = undefined;
+      dimensions = pending.dimensions;
+    }
   }
-  resolveSketchPrimitive(stmt, scope, state, (primitive) =>
-    resolveOperand({ ...stmt, primitive }, scope, state, conflicts),
-  );
-  registerSketchSegmentNames(stmt, state);
-  resolveSketchPlacement(stmt, scope, state);
 }
 
-function resolveSketchPlacement(
+/** A modifier can finish as soon as its child resolves. A Boolean must
+ * keep its left profile visible until the right operand has been checked. */
+function completeBranch(
+  pending: Pending | undefined,
+  stmt: SketchDecl,
+  scope: Scope,
+  state: State,
+): Pending | undefined {
+  while (pending && !pending.right) {
+    resolveSketchModifier(pending.node, scope, state);
+    finishOperand(pending.node, stmt, scope, state);
+    pending = pending.parent;
+  }
+  return pending;
+}
+
+/** Compact dimensions precede conflicts on each operand. The conflict index
+ * is built once but each diagnostic is emitted in its own scope. */
+function reportConflicts(
+  node: SketchBooleanPrimitive,
+  conflicts: AliasConflicts,
+  state: State,
+): void {
+  const errors = conflicts.get(node);
+  if (errors)
+    for (const { path, span } of errors)
+      addError(state, `Duplicate sketch component alias '${path}'`, span);
+}
+
+/** An inline object in the next expression or placement can observe the
+ * most recently completed profile, even before the full sketch is bound. */
+function finishOperand(
+  primitive: SketchPrimitive,
   stmt: SketchDecl,
   scope: Scope,
   state: State,
 ): void {
+  registerSketchSegmentNames(stmt.name, primitive, state);
   if (!stmt.placement) return;
   resolveFromRef(
     stmt.placement.face,

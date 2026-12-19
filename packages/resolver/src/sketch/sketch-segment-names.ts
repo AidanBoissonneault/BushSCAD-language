@@ -1,4 +1,4 @@
-import type { SketchDecl, SketchPrimitive } from '@bushscad/ir';
+import type { SketchPrimitive } from '@bushscad/ir';
 import type { State } from '../core/types.js';
 import { collectPathSegmentNames } from './path-segment-names.js';
 
@@ -7,11 +7,12 @@ const SIDES = ['bottom', 'right', 'top', 'left'];
 /** Empty profiles must not erase inherited names. Forward collection and validation
  * use the same spelling and insertion order as the geometry selectors. */
 export function registerSketchSegmentNames(
-  sketch: SketchDecl,
+  name: string,
+  root: SketchPrimitive,
   state: State,
 ): void {
   const names = new Set<string>();
-  visitProfile(sketch.primitive, '', (primitive, prefix) => {
+  visitProfile(root, '', (primitive, prefix) => {
     if (primitive.kind === 'pathSketch') {
       for (const name of collectPathSegmentNames(primitive.items))
         names.add(prefix + name);
@@ -22,7 +23,7 @@ export function registerSketchSegmentNames(
           names.add(prefix + name);
     }
   });
-  if (names.size) state.profileSketchSegments.set(sketch.name, names);
+  if (names.size) state.profileSketchSegments.set(name, names);
 }
 
 /** Visit member paths in source order so selector iteration is stable. */

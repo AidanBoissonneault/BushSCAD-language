@@ -2,6 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { resolveErrors, resolveOk } from '../core/test-support.js';
 
 describe('sketch component aliases', () => {
+  it('exposes only completed operands to an inline selector on the same sketch', () => {
+    expect(
+      resolveErrors(`
+sketch joined = rect(3,2) as plate +
+  rect(@extrude(joined,2).plate.left, (@extrude(joined,2).tab.left)) as tab;
+obj full = extrude(joined,1);
+fillet(@full.plate.left,1);
+fillet(@full.tab.left,1);
+`),
+    ).toEqual(["Unknown named face 'tab' on inline object operation"]);
+  });
+
   it('distinguishes a bad nested path from a similar but unknown component', () => {
     const errors = resolveErrors(`
 sketch profile = (rect(3,2) as leaf) as groupA + rect(2,3) as item;

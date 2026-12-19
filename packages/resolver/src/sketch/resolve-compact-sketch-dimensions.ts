@@ -23,26 +23,33 @@ type Rectangle = Extract<
 const sides: readonly RectSide[] = ['bottom', 'right', 'top', 'left'];
 
 /** A plain primitive has no binding work. Only placements, Booleans and
- * mixed paths can carry assignments on behalf of a nested owner. */
+ * mixed paths can carry assignments on behalf of a nested owner. Returning
+ * false lets those children skip a scan already known to be empty. */
 export function resolveCompactSketchDimensions(
   primitive: SketchPrimitive,
   scope: Scope,
   state: State,
-): void {
+): boolean {
   if (
     primitive.kind === 'sketchAt' ||
     primitive.kind === 'sketchBoolean' ||
     primitive.kind === 'pathSketch'
   ) {
+    let active = false;
     for (const owner of compactDimensionPrimitives(primitive)) {
+      if (!owner.dimensionPlaceholders && !owner.compactDimensions?.length)
+        continue;
       resolvePrimitiveDimensions(owner, scope, state);
+      active = true;
     }
+    return active;
   } else if (
     'dimensionPlaceholders' in primitive ||
     'compactDimensions' in primitive
   ) {
     resolvePrimitiveDimensions(primitive, scope, state);
   }
+  return false;
 }
 
 /** A placeholder transfers its assignment to the primitive. Ordinary
