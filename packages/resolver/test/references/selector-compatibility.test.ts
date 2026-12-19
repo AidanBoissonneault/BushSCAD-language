@@ -1,11 +1,6 @@
-/**
- * @author Aidan Boissonneault
- * @file selector-compatibility.test.ts
- * @purpose Tests selector compatibility behavior in the references in resolver package.
- * @last-edited October 6, 2026
- */
-
+import { parse } from '@bushscad/parser';
 import { describe, expect, it } from 'vitest';
+import { resolve } from '../../src/index.js';
 import {
   SELECTOR_CONSUMER_COMPATIBILITY,
   SELECTOR_CONSUMERS,
@@ -13,9 +8,37 @@ import {
   selectorConsumerCompatibility,
   selectorConsumerDiagnostic,
 } from '../../src/references/refs.js';
-import { resolveErrors } from '../core/test-support.js';
+import { noFiles, resolveErrors } from '../core/test-support.js';
 
 describe('selector/consumer compatibility', () => {
+  it('keeps the group count before diagnostics at individual member spans', () => {
+    const src = 'surface cap = fill(@missing.[edges, center]);';
+    const parsed = parse(src, 'test.bscd');
+    expect(parsed.errors).toEqual([]);
+    const { errors } = resolve(parsed.ast, 'test.bscd', noFiles);
+    expect(errors.map(({ message, span }) => [span.col, message])).toEqual([
+      [20, 'fill requires exactly one selector target; received 2'],
+      [30, selectorConsumerDiagnostic('object-edges', 'fill')],
+      [37, selectorConsumerDiagnostic('face-point', 'fill')],
+    ]);
+  });
+
+  it('checks a grouped inline object once across all selected faces', () => {
+    expect(
+      resolveErrors('fillet(@cube(unknown).[top, bottom].edges, 1);'),
+    ).toEqual(["Undefined variable 'unknown'"]);
+  });
+
+  it('defers the count for a variable selector even inside a group', () => {
+    expect(
+      resolveErrors(`
+obj body = cube(4);
+var caps = [top, bottom];
+surface cap = fill(@body.[top, bottom].caps);
+`),
+    ).toEqual([]);
+  });
+
   it('contains one explicit cell for every selector and consumer', () => {
     expect(Object.keys(SELECTOR_CONSUMER_COMPATIBILITY)).toEqual(
       SELECTOR_KINDS,

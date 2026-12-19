@@ -1,25 +1,11 @@
-/**
- * @author Aidan Boissonneault
- * @file face-refs.ts
- * @purpose Provides face refs behavior for the references in resolver package.
- * @last-edited October 6, 2026
- */
-
 import type { ASTSourceSpan, FaceRef, RepeatableFaceRef } from '@bushscad/ir';
-import {
-  expandFaceRef,
-  expandRepeatableFaceRef,
-  normalizeReferenceParts,
-} from '@bushscad/ir';
+import { expandRepeatableFaceRef, normalizeReferenceParts } from '@bushscad/ir';
 import { addError } from '../core/errors.js';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
 import type { ResolveExprFn } from './types.js';
 import type { SelectorConsumer } from './selector-compatibility.js';
-import {
-  validateSelectorConsumer,
-  validateSingleFaceRefConsumer,
-} from './selector-consumer-validation.js';
+import { validateSelectorConsumer } from './selector-consumer-validation.js';
 import { validateEdgeIntersection } from './edge-intersection-validation.js';
 import {
   resolvedSketchComponentMember,
@@ -49,11 +35,19 @@ export const FACE_WORDS = new Set([
   'smallest_planar',
 ]);
 
-/**
- * Resolves a face reference root and any expression-backed face options.
- * Face references can expand to multiple concrete selectors, but every
- * concrete target must produce the same undefined-root diagnostics.
- */
+/** Resolution only reads the chain. Lists and groups need the IR's ordered
+ * expansion, but a plain reference is already its own concrete target. */
+function concreteTargets(ref: RepeatableFaceRef): readonly FaceRef[] {
+  if (
+    ref.kind === 'faceRef' &&
+    !ref.chain.some((part) => part.kind === 'group')
+  )
+    return [ref];
+  return expandRepeatableFaceRef(ref);
+}
+
+/** A single selector checks its angle once, after every expanded root and
+ * consumer diagnostic. Inline profile names live only for this selection. */
 export function resolveFaceRef(
   ref: FaceRef,
   scope: Scope,
@@ -72,11 +66,12 @@ export function resolveFaceRef(
         state,
       );
     }
-    for (const concrete of expandFaceRef(ref)) {
+    const targets = concreteTargets(ref);
+    for (const concrete of targets) {
       resolveConcreteFaceRef(concrete, scope, state, span);
     }
     if (consumer) {
-      validateSingleFaceRefConsumer(ref, consumer, scope, state, span);
+      validateSelectorConsumer(ref, targets, consumer, scope, state, span);
     }
     if (ref.surfaceAngle) resolveExpr(ref.surfaceAngle, scope, state);
   } finally {
@@ -98,34 +93,35 @@ export function resolveRepeatableFaceRef(
   resolveExpr: ResolveExprFn,
   consumer?: SelectorConsumer,
 ): void {
-  const resolvedOperations = new Set<NonNullable<FaceRef['inlineOperation']>>();
-  const inlineProfileNames = new Set<string>();
+  // A grouped inline operation has one profile even when several faces use it.
+  let profiles:
+    Map<NonNullable<FaceRef['inlineOperation']>, string> | undefined;
+  const targets = concreteTargets(ref);
   try {
-    for (const concrete of expandRepeatableFaceRef(ref)) {
-      if (
-        concrete.inlineOperation &&
-        !resolvedOperations.has(concrete.inlineOperation)
-      ) {
+    for (const concrete of targets) {
+      const operation = concrete.inlineOperation;
+      if (operation && !profiles?.has(operation)) {
         const profileName = faceRefRootName(concrete);
         state.resolveInlineObjectOperation(
-          concrete.inlineOperation,
+          operation,
           profileName,
           scope,
           state,
         );
-        resolvedOperations.add(concrete.inlineOperation);
-        inlineProfileNames.add(profileName);
+        (profiles ??= new Map()).set(operation, profileName);
       }
       resolveConcreteFaceRef(concrete, scope, state, span);
       if (concrete.surfaceAngle)
         resolveExpr(concrete.surfaceAngle, scope, state);
     }
     if (consumer) {
-      validateSelectorConsumer(ref, consumer, scope, state, span);
+      validateSelectorConsumer(ref, targets, consumer, scope, state, span);
     }
   } finally {
-    for (const profileName of inlineProfileNames)
-      state.objectProfileSegments.delete(profileName);
+    if (profiles) {
+      for (const name of profiles.values())
+        state.objectProfileSegments.delete(name);
+    }
   }
 }
 
