@@ -2,6 +2,51 @@ import { describe, expect, it } from 'vitest';
 import { resolveErrors } from '../core/test-support.js';
 
 describe('named sketch dimension resolution', () => {
+  it('reports a cycle at the first active name even in a long dependency chain', () => {
+    const count = 8000;
+    const constraints = Array.from(
+      { length: count },
+      (_, i) => `constraint(edge, length, d${(i + 1) % count}) as d${i}`,
+    );
+    expect(
+      resolveErrors(
+        `sketch p = path(edge=line((0,0),(1,0)), ${constraints.join(',')});`,
+      ),
+    ).toEqual(["Cyclic sketch dimension reference involving 'd0'"]);
+  });
+
+  it('follows long arithmetic expressions and reports each active name once', () => {
+    const sum = Array(12000).fill('1').join(' + ');
+    expect(
+      resolveErrors(`
+sketch p = path(
+  edge = line((0,0),(1,0)),
+  constraint(edge, length, ${sum} + a + a) as a
+);
+`),
+    ).toEqual(["Cyclic sketch dimension reference involving 'a'"]);
+  });
+
+  it('follows positional values before named arguments and uses the last duplicate definition', () => {
+    expect(
+      resolveErrors(`
+sketch p = path(
+  edge = line((0,0),(1,0)),
+  constraint(edge, length, max(d, b, t: c)) as a,
+  constraint(edge, length, a) as b,
+  constraint(edge, length, c) as c,
+  constraint(edge, length, d) as d,
+  constraint(edge, length, b) as b
+);
+`),
+    ).toEqual([
+      "Duplicate sketch dimension name 'b'",
+      "Cyclic sketch dimension reference involving 'd'",
+      "Cyclic sketch dimension reference involving 'b'",
+      "Cyclic sketch dimension reference involving 'c'",
+    ]);
+  });
+
   it('keeps local measurements out of label coordinates', () => {
     expect(
       resolveErrors(`

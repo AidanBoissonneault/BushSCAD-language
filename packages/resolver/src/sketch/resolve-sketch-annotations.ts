@@ -1,6 +1,5 @@
 import type {
   ConstraintDecl,
-  Expr,
   PathSketchPrimitive,
   SketchDimensionDecl,
 } from '@bushscad/ir';
@@ -8,6 +7,7 @@ import { addError } from '../core/errors.js';
 import { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
 import { resolveExpr } from '../references/expressions.js';
+import { reportDimensionCycles } from './dimension-cycles.js';
 import { resolveSketchPoint } from './resolve-points.js';
 
 type Annotation = ConstraintDecl | SketchDimensionDecl;
@@ -163,101 +163,4 @@ function isDimensional(constraint: ConstraintDecl): boolean {
   return ['length', 'distance', 'angle', 'radius', 'diameter'].includes(
     constraint.constraint,
   );
-}
-
-/** Detect indirect cycles only after every referenced scalar is visible. */
-function reportDimensionCycles(
-  constraints: ConstraintDecl[],
-  names: Set<string>,
-  state: State,
-): void {
-  const definitions = new Map(
-    constraints
-      .filter((item): item is ConstraintDecl & { name: string } =>
-        Boolean(item.name),
-      )
-      .map((item) => [item.name, item]),
-  );
-  const visiting = new Set<string>();
-  const visited = new Set<string>();
-  const reported = new Set<string>();
-  /**
-   * Handles visit in the sketch flow.
-   */
-  const visit = (name: string): void => {
-    if (visited.has(name)) return;
-    if (visiting.has(name)) {
-      if (!reported.has(name)) {
-        const definition = definitions.get(name);
-        if (definition)
-          addError(
-            state,
-            `Cyclic sketch dimension reference involving '${name}'`,
-            definition.span,
-          );
-        reported.add(name);
-      }
-      return;
-    }
-    visiting.add(name);
-    const value = definitions.get(name)?.value;
-    if (value)
-      for (const dependency of dimensionDependencies(value, names))
-        visit(dependency);
-    visiting.delete(name);
-    visited.add(name);
-  };
-  for (const name of definitions.keys()) visit(name);
-}
-
-/**
- * Builds the dimension data required by the current drawing.
- */
-function dimensionDependencies(expr: Expr, names: Set<string>): Set<string> {
-  const found = new Set<string>();
-  /**
-   * Handles walk in the sketch flow.
-   */
-  const walk = (value: Expr): void => {
-    if (value.kind === 'identifier') {
-      if (names.has(value.name)) found.add(value.name);
-      return;
-    }
-    expressionChildren(value).forEach(walk);
-  };
-  walk(expr);
-  return found;
-}
-
-/**
- * Handles expression children in the sketch flow.
- */
-function expressionChildren(expr: Expr): Expr[] {
-  return [...operatorChildren(expr), ...collectionChildren(expr)];
-}
-
-/**
- * Handles operator children in the sketch flow.
- */
-function operatorChildren(expr: Expr): Expr[] {
-  if (expr.kind === 'binary') return [expr.left, expr.right];
-  if (expr.kind === 'unary') return [expr.operand];
-  if (expr.kind === 'ternary') return [expr.condition, expr.then, expr.else];
-  if (expr.kind === 'unit') return [expr.value];
-  return [];
-}
-
-/**
- * Handles collection children in the sketch flow.
- */
-function collectionChildren(expr: Expr): Expr[] {
-  if (expr.kind === 'template')
-    return expr.parts.flatMap((part) =>
-      part.kind === 'expression' ? [part.expression] : [],
-    );
-  if (expr.kind === 'tuple') return [expr.x, expr.y];
-  if (expr.kind === 'list') return expr.items;
-  if (expr.kind === 'call')
-    return [...expr.args, ...expr.namedArgs.map((arg) => arg.value)];
-  return [];
 }
