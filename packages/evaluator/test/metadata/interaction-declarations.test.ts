@@ -1,4 +1,5 @@
 import type { Program, SourceSpan } from '@bushscad/ir';
+import { parse } from '@bushscad/parser';
 import { describe, expect, it } from 'vitest';
 import {
   collectInteractionDeclarationSpans,
@@ -21,6 +22,31 @@ const innerSpan: SourceSpan = {
 };
 
 describe('interaction declaration spans', () => {
+  it('visits shared imports, both branches and return blocks once in source order', () => {
+    const main = parse(
+      `
+import './one.bscd';
+export part outer {
+  if true { obj leftSide = cube(1); } else { sketch rightSide = circle(1); }
+}
+fn make() { return { obj result = cube(1), } }
+`,
+      'main.bscd',
+    );
+    const library = parse('export sketch first = circle(1);', 'one.bscd');
+    expect([...main.errors, ...library.errors]).toEqual([]);
+    const dependency = main.ast.statements[0];
+    if (dependency.kind !== 'import') throw new Error('Expected an import');
+    dependency.resolved = [
+      ...library.ast.statements,
+      dependency,
+      ...library.ast.statements,
+    ];
+    expect(
+      collectInteractionDeclarationSpans(main.ast).map(({ name }) => name),
+    ).toEqual(['first', 'outer', 'leftSide', 'rightSide', 'result']);
+  });
+
   it('finds the narrowest enclosing declaration before nonmatching neighbors', () => {
     const enclosing = {
       span: { ...outerSpan, endLine: 800 },

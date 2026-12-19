@@ -1,6 +1,12 @@
-import type { Program, SourceSpan } from '@bushscad/ir';
+import type {
+  ComponentBody,
+  ComponentStatement,
+  TopLevelStatement,
+  Program,
+  SourceSpan,
+} from '@bushscad/ir';
 
-const DECLARATION_KINDS = new Set([
+const DECLARATION_KINDS = new Set<Statement['kind']>([
   'part',
   'sketch',
   'surface',
@@ -18,43 +24,69 @@ export type InteractionDeclarationSource = {
   readonly name?: string;
 };
 
-/** Source links must survive loop expansion. */
+type Statement = ComponentStatement | TopLevelStatement;
+
+/** Only statements introduce navigable declarations. Ignoring coordinates,
+ * expression trees and source spans keeps metadata work independent of the
+ * complexity of an individual sketch or calculation. */
 export function collectInteractionDeclarationSpans(
   program: Program,
 ): InteractionDeclarationSource[] {
   const declarations: InteractionDeclarationSource[] = [];
-  const seen = new Set<object>();
-  visitInteractionValue(program, declarations, seen);
+  const pending: Statement[] = [];
+  const seen = new Set<Statement>();
+  pushStatements(program.statements, pending);
+  while (pending.length) {
+    const statement = pending.pop()!;
+    if (!statement || typeof statement !== 'object' || seen.has(statement))
+      continue;
+    seen.add(statement);
+    appendInteractionDeclaration(statement, declarations);
+    pushNestedStatements(statement, pending);
+  }
   return declarations;
 }
 
-/** Imports can share nodes or form cycles, so visit each object once. */
-function visitInteractionValue(
-  value: unknown,
-  declarations: InteractionDeclarationSource[],
-  seen: Set<object>,
+/** Imports may share statement identities or form cycles. Visit the first
+ * occurrence in depth-first order, with the then branch before the else. */
+function pushNestedStatements(
+  statement: Statement,
+  pending: Statement[],
 ): void {
-  if (!value || typeof value !== 'object' || seen.has(value)) return;
-  seen.add(value);
-  const node = value as Record<string, unknown>;
-  appendInteractionDeclaration(node, declarations);
-  for (const child of Object.values(node)) {
-    visitInteractionValue(child, declarations, seen);
+  if ('body' in statement) {
+    pushStatements(statement.body, pending);
+  } else if (statement.kind === 'if') {
+    if (statement.else) pushStatements(statement.else, pending);
+    pushStatements(statement.then, pending);
+  } else if (statement.kind === 'export') {
+    pending.push(statement.statement);
+  } else if (statement.kind === 'import' && statement.resolved) {
+    pushStatements(statement.resolved, pending);
   }
+}
+
+function pushStatements(
+  source: ComponentBody | Statement[],
+  pending: Statement[],
+): void {
+  const statements = Array.isArray(source) ? source : source.statements;
+  for (let i = statements.length - 1; i >= 0; i--) pending.push(statements[i]);
 }
 
 /** Keep identifier spans separate so navigation selects only the name. */
 function appendInteractionDeclaration(
-  node: Record<string, unknown>,
+  node: Statement,
   declarations: InteractionDeclarationSource[],
 ): void {
-  if (typeof node.kind !== 'string' || !DECLARATION_KINDS.has(node.kind))
-    return;
-  if (!isSpan(node.span)) return;
+  if (!DECLARATION_KINDS.has(node.kind) || !isSpan(node.span)) return;
   declarations.push({
     span: node.span,
-    ...(isSpan(node.nameSpan) ? { linkSpan: node.nameSpan } : {}),
-    ...(typeof node.name === 'string' ? { name: node.name } : {}),
+    ...('nameSpan' in node && isSpan(node.nameSpan)
+      ? { linkSpan: node.nameSpan }
+      : {}),
+    ...('name' in node && typeof node.name === 'string'
+      ? { name: node.name }
+      : {}),
   });
 }
 
