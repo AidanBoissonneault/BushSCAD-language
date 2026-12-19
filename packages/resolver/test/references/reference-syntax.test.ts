@@ -1,14 +1,22 @@
-/**
- * @author Aidan Boissonneault
- * @file reference-syntax.test.ts
- * @purpose Tests reference syntax behavior in the references in resolver package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { resolveErrors } from '../core/test-support.js';
 
 describe('anchor-centric reference resolution', () => {
+  it('distinguishes literal faces, edge aliases and runtime selectors', () => {
+    const errors = resolveErrors(`
+obj body = cube(2);
+fillet(@body.top_edge, 1);
+chamfer(@body.front_left, 1);
+fillet(@body.*.missing.edges, 1);
+fillet(@body.inner.missing, 1);
+fillet(@body.face.explicit, 1);
+`);
+    expect(errors).toEqual([
+      "Unknown named face 'missing' on object 'body'",
+      "Unknown named face 'explicit' on object 'body'",
+    ]);
+  });
+
   it('accepts work-origin directions as placement references', () => {
     const errors = resolveErrors(`
 part p {

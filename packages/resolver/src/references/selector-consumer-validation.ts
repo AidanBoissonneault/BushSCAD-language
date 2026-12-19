@@ -1,4 +1,5 @@
-import type { ASTSourceSpan, FaceRef, RepeatableFaceRef } from '@bushscad/ir';
+import type { ASTSourceSpan, RepeatableFaceRef } from '@bushscad/ir';
+import type { SelectorTarget } from './types.js';
 import { addError } from '../core/errors.js';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
@@ -18,7 +19,7 @@ import { classifyConcreteFaceRefSelector } from './selector-classification.js';
  */
 export function validateSelectorConsumer(
   ref: RepeatableFaceRef,
-  targets: readonly FaceRef[],
+  targets: readonly SelectorTarget[],
   consumer: SelectorConsumer,
   scope: Scope,
   state: State,
@@ -44,7 +45,7 @@ export function validateSelectorConsumer(
       addError(
         state,
         diagnostic,
-        target.chain.at(-1)?.span ?? target.span ?? fallbackSpan,
+        target.ref.chain.at(-1)?.span ?? target.ref.span ?? fallbackSpan,
       );
   }
 }

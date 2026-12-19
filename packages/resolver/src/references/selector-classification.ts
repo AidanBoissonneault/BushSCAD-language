@@ -1,9 +1,7 @@
 import type { FaceRef } from '@bushscad/ir';
-import {
-  isReferenceCornerAlias,
-  normalizeReferenceParts,
-  referenceEdgeAliasTarget,
-} from '@bushscad/ir';
+import { isReferenceCornerAlias, referenceEdgeAliasTarget } from '@bushscad/ir';
+import { selectorParts } from './selector-targets.js';
+import type { SelectorTarget } from './types.js';
 import type { Scope } from '../core/scope.js';
 import type { State } from '../core/types.js';
 import type { SelectorKind } from './selector-compatibility.js';
@@ -30,7 +28,7 @@ export function classifyFaceRefSelector(
 ): SelectorKind {
   return refHasExpansion(ref, scope)
     ? 'expanded-selection'
-    : classifyConcreteFaceRefSelector(ref, scope, state);
+    : classifyConcreteFaceRefSelector({ ref }, scope, state);
 }
 
 /**
@@ -39,16 +37,17 @@ export function classifyFaceRefSelector(
  * envelope. Ignoring `expandedFrom` here preserves the concrete member kind.
  */
 export function classifyConcreteFaceRefSelector(
-  ref: FaceRef,
+  target: SelectorTarget,
   scope: Scope,
   state?: State,
 ): SelectorKind {
+  const { ref } = target;
   if (state && sketchComponentSelection(ref, state) === 'member')
     return 'named-edge';
   if (ref.chain.some((segment) => segment.kind === 'edgeIntersection')) {
     return 'edge-intersection';
   }
-  const parts = normalizeReferenceParts(rawReferenceParts(ref));
+  const parts = selectorParts(target);
   return (
     classifyNamedSelector(parts) ??
     classifyCompositeSelector(parts, scope, state)
@@ -82,9 +81,7 @@ function classifyCompositeSelector(
   return 'face';
 }
 
-/**
- * Handles ref has expansion in the references flow.
- */
+/** Keep source groups and runtime selectors distinct from single aliases. */
 function refHasExpansion(ref: FaceRef, scope: Scope): boolean {
   return ref.chain.some(
     (segment) =>
@@ -95,9 +92,7 @@ function refHasExpansion(ref: FaceRef, scope: Scope): boolean {
   );
 }
 
-/**
- * Handles classify single root in the references flow.
- */
+/** An anchor can preserve a more specific topology than its lexical kind. */
 function classifySingleRoot(
   root: string,
   scope: Scope,
@@ -119,22 +114,7 @@ function classifySingleRoot(
   return 'bare-object';
 }
 
-/**
- * Handles raw reference parts in the references flow.
- */
-function rawReferenceParts(ref: FaceRef): string[] {
-  return ref.chain.flatMap((segment) => {
-    if (segment.kind === 'name') return [segment.value];
-    if (segment.kind === 'edgeIntersection') return [];
-    if (segment.kind === 'call') return [segment.name, segment.arg];
-    if (segment.kind === 'group') return segment.options;
-    return [];
-  });
-}
-
-/**
- * Checks whether the input has edge alias.
- */
+/** Literal edge aliases can survive normalization after an explicit qualifier. */
 function hasEdgeAlias(value: string): boolean {
   return referenceEdgeAliasTarget(value) !== null;
 }
