@@ -341,6 +341,29 @@ part plate {
     expect(cut?.outputEntityIds).toEqual([holes[1]?.id]);
   });
 
+  it('keeps per-part sketch links after solids reuse the same local name', () => {
+    const snapshot = evalOk(`
+part first {
+  sketch profile = circle(3);
+  obj profile = extrude(profile, 4);
+}
+part second {
+  sketch profile = rect(5, 6);
+  obj profile = extrude(profile, 7);
+}
+`).program.interaction!;
+    const sketches = snapshot.entities.filter(
+      (entity) => entity.kind === 'sketch',
+    );
+    expect(sketches).toHaveLength(2);
+    expect(
+      snapshot.sketchInstances!.map((instance) => [
+        instance.partEntityId,
+        instance.entityIds,
+      ]),
+    ).toEqual(sketches.map((sketch) => [sketch.ownerId, [sketch.id]]));
+  });
+
   it('keeps repeated fuse targets in the effect path and links each object once', () => {
     const snapshot = evalOk(`
 part p {

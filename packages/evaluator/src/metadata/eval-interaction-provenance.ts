@@ -83,7 +83,7 @@ export function buildInteractionProvenance(
   const sketches = buildInteractionSketchInstances(
     entrypoint,
     ops,
-    entities,
+    index,
     sourceFor,
     ast?.workplane ?? 'XY',
   );

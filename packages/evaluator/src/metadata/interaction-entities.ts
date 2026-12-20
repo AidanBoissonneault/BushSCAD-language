@@ -29,6 +29,7 @@ export function interactionEntityIndex(
   const entities: MutableInteractionEntity[] = [];
   const globals: Names = new Map();
   const parts = new Map<string, Names>();
+  const sketchIds = new Map<string, Map<string, string[]>>();
 
   function namesFor(ownerId?: string): Names {
     if (!ownerId) return globals;
@@ -38,6 +39,19 @@ export function interactionEntityIndex(
       parts.set(ownerId, names);
     }
     return names;
+  }
+
+  /** A solid can replace a sketch in the live names. Retain every sketch
+   * identity for the editor, including earlier bindings in this part. */
+  function rememberSketch(ownerId: string, name: string, id: string): void {
+    let byName = sketchIds.get(ownerId);
+    if (!byName) {
+      byName = new Map();
+      sketchIds.set(ownerId, byName);
+    }
+    const ids = byName.get(name);
+    if (ids) ids.push(id);
+    else byName.set(name, [id]);
   }
 
   /** A sketch and its resulting solid can share a name without sharing an identity. */
@@ -64,6 +78,7 @@ export function interactionEntityIndex(
     };
     entities.push(entity);
     names.set(name, entity);
+    if (kind === 'sketch' && ownerId) rememberSketch(ownerId, name, entity.id);
     return entity;
   }
 
@@ -77,7 +92,12 @@ export function interactionEntityIndex(
     );
   }
 
-  return { entities, globals, ensure, lookup };
+  function partId(name: string): string {
+    const part = globals.get(name);
+    return part?.kind === 'part' ? part.id : 'unlinked-part:' + name;
+  }
+
+  return { entities, globals, ensure, lookup, partId, sketchIds };
 }
 
 export type InteractionEntityIndex = ReturnType<typeof interactionEntityIndex>;

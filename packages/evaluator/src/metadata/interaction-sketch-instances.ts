@@ -8,7 +8,7 @@ import {
   type Workplane,
 } from '@bushscad/ir';
 import type { InteractionDeclarationSource } from './interaction-declarations.js';
-import type { MutableInteractionEntity } from './interaction-entities.js';
+import type { InteractionEntityIndex } from './interaction-entities.js';
 
 type PendingDefinition = Omit<InteractionSketchDefinition, 'entityIds'> & {
   entityIds: string[];
@@ -22,46 +22,29 @@ type SketchRecord = {
   snapshot?: readonly string[];
 };
 
-/** The live symbol table loses sketches when an object reuses their name. */
-function indexSketchOwners(entities: readonly MutableInteractionEntity[]) {
-  const parts = new Map<string, string>();
-  const sketchIds = new Map<string, string[]>();
-  for (const entity of entities) {
-    if (entity.kind === 'part' && !parts.has(entity.name))
-      parts.set(entity.name, entity.id);
-    if (entity.kind !== 'sketch' || entity.ownerId === undefined) continue;
-    const key = scoped(entity.ownerId, entity.name);
-    const ids = sketchIds.get(key);
-    if (ids) ids.push(entity.id);
-    else sketchIds.set(key, [entity.id]);
-  }
-  const partId = (name: string) => parts.get(name) ?? 'unlinked-part:' + name;
-  return { partId, sketchIds };
-}
-
 /** Consumers can share one definition while placing it on different faces. */
 export function buildInteractionSketchInstances(
   entrypoint: string,
   ops: readonly IROp[],
-  entities: readonly MutableInteractionEntity[],
+  { partId, sketchIds }: Pick<InteractionEntityIndex, 'partId' | 'sketchIds'>,
   sourceFor: (span: IRSketch['span']) => InteractionDeclarationSource,
   workplane: Workplane,
 ): {
   definitions: InteractionSketchDefinition[];
   instances: InteractionSketchInstance[];
 } {
+  if (sketchIds.size === 0) return { definitions: [], instances: [] };
   const definitions = new Map<string, PendingDefinition>();
   const repeatedIds = new Map<string, Set<string>>();
   const instances = new Map<string, InteractionSketchInstance>();
   const sketches = new Map<string, SketchRecord>();
-  const { partId, sketchIds } = indexSketchOwners(entities);
   let partName = '__default__';
   let partEntityId = partId(partName);
 
   /** The same source can produce different profiles when loop parameters change. */
   function registerSketch(op: IRSketch): SketchRecord {
     const source = sourceFor(op.span);
-    const entityIds = sketchIds.get(scoped(partEntityId, op.name)) ?? [];
+    const entityIds = sketchIds.get(partEntityId)?.get(op.name) ?? [];
     const signature = primitiveHash(op.primitive);
     const id = interactionId(
       'sketch-definition',
