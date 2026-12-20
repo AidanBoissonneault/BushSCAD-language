@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file eval-expressions.ts
- * @purpose Dispatches expression evaluation to feature-owned handlers.
- * @last-edited October 6, 2026
- */
-
 import type {
   Expr,
   FaceRef,
@@ -21,8 +14,7 @@ import {
 } from '../references/eval-face-expressions.js';
 import { type SelectionContext } from '../references/eval-resolved-selection.js';
 import { resolveTemplateExpression } from './template/eval-template-expression.js';
-import { resolveBinaryExpression } from './binary/eval-binary-expression.js';
-import { resolveUnaryExpression } from './unary/eval-unary-expression.js';
+import { applyBinaryOperator, evaluateBinaryTree } from './eval-binary.js';
 import { resolveIdentifier } from './identifier/eval-identifier.js';
 import { resolveUnitExpression } from './unit/eval-unit-expression.js';
 import { resolveThisExpression } from './this/eval-this-expression.js';
@@ -48,19 +40,16 @@ export {
   serializeFaceRefSegments,
 } from '../references/eval-face-expressions.js';
 
-/**
- * Evaluates expr with the current evaluation context.
- */
+/** Only the selected ternary branch may access the current context.
+ * Other expression forms retain their own evaluation and recovery rules. */
 export function evalExpr(expr: Expr, ctx: EvalCtx): EvalValue {
   switch (expr.kind) {
     case 'number':
-      return expr.value;
     case 'string':
+    case 'bool':
       return expr.value;
     case 'template':
       return resolveTemplateExpression(expr, ctx, evalExpr);
-    case 'bool':
-      return expr.value;
     case 'list':
       return expr.items.map((item) => evalExpr(item, ctx));
     case 'tuple':
@@ -68,9 +57,9 @@ export function evalExpr(expr: Expr, ctx: EvalCtx): EvalValue {
     case 'identifier':
       return resolveIdentifier(expr, ctx);
     case 'binary':
-      return resolveBinaryExpression(expr, ctx, evalExpr);
+      return evaluateBinaryTree(expr, ctx, evalOperand, applyBinaryOperator);
     case 'unary':
-      return resolveUnaryExpression(expr, ctx, evalExpr);
+      return evalUnary(expr, ctx);
     case 'ternary':
       return evalExpr(expr.condition, ctx)
         ? evalExpr(expr.then, ctx)
@@ -92,6 +81,28 @@ export function evalExpr(expr: Expr, ctx: EvalCtx): EvalValue {
       return evalAutoExpr(expr, ctx);
   }
   return 0;
+}
+
+// Long formulas are mostly numbers and variables. Keep identifier lookup in
+// its usual handler so missing names and tags use the same resolution order.
+function evalOperand(expr: Expr, ctx: EvalCtx): EvalValue {
+  if (expr.kind === 'number') return expr.value;
+  if (expr.kind === 'identifier') return resolveIdentifier(expr, ctx);
+  return evalExpr(expr, ctx);
+}
+
+/** Logical negation accepts truthy values. Numeric negation must not coerce strings. */
+function evalUnary(
+  expr: Extract<Expr, { kind: 'unary' }>,
+  ctx: EvalCtx,
+): EvalValue {
+  const value = evalExpr(expr.operand, ctx);
+  if (expr.op === '!') return !value;
+  if (typeof value !== 'number') {
+    addError(ctx, `Unary '-' requires a numeric operand`, expr.span);
+    return 0;
+  }
+  return -value;
 }
 
 /** Evaluates a face or position reference as an IR placement. */

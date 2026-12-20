@@ -1,13 +1,10 @@
-/**
- * @author Aidan Boissonneault
- * @file expression-semantics.test.ts
- * @purpose Tests expression semantics behavior in the expressions in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import { describe, expect, it } from 'vitest';
 import { evalBinaryValue } from '../../src/expressions/eval-binary.js';
-import { evalErrorMessages } from '../core/test-support.js';
+import {
+  evalErrorMessages,
+  evalErrors,
+  evalOps,
+} from '../core/test-support.js';
 
 describe('expression equality and truthiness', () => {
   it('uses strict equality without empty-value coercion', () => {
@@ -53,5 +50,47 @@ describe('expression equality and truthiness', () => {
         'base_unit = mm; part p { sketch hole = circle(1 % 0); obj hole = extrude(hole, 1); }',
       ),
     ).toContain('Expected a finite number, got number');
+  });
+  it('keeps long left-associated formulas grouped through an emitted dimension', () => {
+    const terms = Array<string>(12000).fill('1').join(' - ');
+    const [op] = evalOps(
+      `var result = 24000 - ${terms}; sketch p = circle(result);`,
+    );
+    expect(op).toMatchObject({
+      kind: 'sketch',
+      primitive: { kind: 'circle', diameter: 12000 },
+    });
+  });
+
+  it('retains grouping when a right branch is nested below a long chain', () => {
+    const right = '10 - (8 - (6 - 4))';
+    const terms = Array<string>(250).fill('1').join(' + ');
+    const [op] = evalOps(`sketch p = circle(20 - (${right}) + ${terms});`);
+    expect(op).toMatchObject({
+      kind: 'sketch',
+      primitive: { kind: 'circle', diameter: 266 },
+    });
+  });
+
+  it('reports both logical operands eagerly while evaluating just the chosen ternary branch', () => {
+    const errors = evalErrors(
+      "var result = false && ('x' + 2);var empty = true || ('bad' < 4);var good = true ? 3 : ('x' * 2);",
+    );
+    expect(
+      errors.map(({ message, span }) => [message, span.col, span.endCol]),
+    ).toEqual([
+      ["Operator '+' requires numeric operands", 23, 32],
+      ["Operator '<' requires numeric operands", 53, 64],
+    ]);
+  });
+
+  it('distinguishes left and right grouping and retains runtime division by zero', () => {
+    const [op] = evalOps(
+      'var width = 72 / (9 / 3); sketch p = rect(width, 72 / 9 / 2 + 1 / 0);',
+    );
+    expect(op).toMatchObject({
+      kind: 'sketch',
+      primitive: { kind: 'rect', width: 24, height: 4 },
+    });
   });
 });
