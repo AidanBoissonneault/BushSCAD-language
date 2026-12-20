@@ -10,10 +10,16 @@ import {
 import type { InteractionDeclarationSource } from './interaction-declarations.js';
 import type { MutableInteractionEntity } from './interaction-entities.js';
 
+type PendingDefinition = Omit<InteractionSketchDefinition, 'entityIds'> & {
+  entityIds: string[];
+};
+
 type SketchRecord = {
   definition: InteractionSketchDefinition;
   op: IRSketch;
   defaultUsed: boolean;
+  entityCount: number;
+  snapshot?: readonly string[];
 };
 
 /** The live symbol table loses sketches when an object reuses their name. */
@@ -44,7 +50,7 @@ export function buildInteractionSketchInstances(
   definitions: InteractionSketchDefinition[];
   instances: InteractionSketchInstance[];
 } {
-  const definitions = new Map<string, InteractionSketchDefinition>();
+  const definitions = new Map<string, PendingDefinition>();
   const repeatedIds = new Map<string, Set<string>>();
   const instances = new Map<string, InteractionSketchInstance>();
   const sketches = new Map<string, SketchRecord>();
@@ -53,7 +59,7 @@ export function buildInteractionSketchInstances(
   let partEntityId = partId(partName);
 
   /** The same source can produce different profiles when loop parameters change. */
-  function definitionFor(op: IRSketch): InteractionSketchDefinition {
+  function registerSketch(op: IRSketch): SketchRecord {
     const source = sourceFor(op.span);
     const entityIds = sketchIds.get(scoped(partEntityId, op.name)) ?? [];
     const signature = primitiveHash(op.primitive);
@@ -65,21 +71,23 @@ export function buildInteractionSketchInstances(
       signature,
     );
     const existing = definitions.get(id);
-    const definition: InteractionSketchDefinition = existing
-      ? {
-          ...existing,
-          entityIds: mergeSketchIds(existing, entityIds, repeatedIds),
-        }
-      : {
-          id,
-          entityIds,
-          name: op.name,
-          sourceSpan: source.span,
-          revision: 1,
-          primitive: op.primitive,
-        };
-    definitions.set(id, definition);
-    return definition;
+    const definition = existing ?? {
+      id,
+      entityIds,
+      name: op.name,
+      sourceSpan: source.span,
+      revision: 1,
+      primitive: op.primitive,
+    };
+    if (existing) mergeSketchIds(existing, entityIds, repeatedIds);
+    else definitions.set(id, definition);
+    return {
+      definition,
+      op,
+      defaultUsed: false,
+      entityCount: definition.entityIds.length,
+      snapshot: existing ? undefined : entityIds,
+    };
   }
 
   /** A zero-offset consumer at the authored placement already claims the
@@ -112,12 +120,7 @@ export function buildInteractionSketchInstances(
       continue;
     }
     if (op.kind === 'sketch') {
-      const definition = definitionFor(op);
-      sketches.set(scoped(partName, op.name), {
-        definition,
-        op,
-        defaultUsed: false,
-      });
+      sketches.set(scoped(partName, op.name), registerSketch(op));
       continue;
     }
 
@@ -163,6 +166,9 @@ function addInstance(
   ]);
   const key = `${sketch.definition.id}:${placementKey}`;
   if (instances.has(key)) return;
+  // A consumer can appear after later declarations extend the same definition.
+  // Materialize its original prefix only for a placement that survives deduplication.
+  sketch.snapshot ??= sketch.definition.entityIds.slice(0, sketch.entityCount);
   instances.set(key, {
     ...input,
     id: interactionId(
@@ -173,7 +179,7 @@ function addInstance(
       primitiveHash(placementKey),
     ),
     definitionId: sketch.definition.id,
-    entityIds: sketch.definition.entityIds,
+    entityIds: sketch.snapshot,
   });
 }
 
@@ -234,18 +240,24 @@ function primitiveHash(value: unknown): string {
   }
   return (hash >>> 0).toString(36);
 }
-/** Earlier placements must keep their original links. Share the membership
- * index across iterations but snapshot its contents for each placement. */
+
+/** Keep the first declaration's links untouched, including any duplicate
+ * names. Later declarations share an append-only list of unique IDs so
+ * revisiting a definition doesn't copy every earlier link. */
 function mergeSketchIds(
-  existing: InteractionSketchDefinition,
+  definition: PendingDefinition,
   incoming: string[],
   repeatedIds: Map<string, Set<string>>,
-): string[] {
-  let ids = repeatedIds.get(existing.id);
-  if (!ids) {
-    ids = new Set(existing.entityIds);
-    repeatedIds.set(existing.id, ids);
+): void {
+  let seen = repeatedIds.get(definition.id);
+  if (!seen) {
+    seen = new Set(definition.entityIds);
+    definition.entityIds = [...seen];
+    repeatedIds.set(definition.id, seen);
   }
-  for (const id of incoming) ids.add(id);
-  return [...ids];
+  for (const id of incoming) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    definition.entityIds.push(id);
+  }
 }

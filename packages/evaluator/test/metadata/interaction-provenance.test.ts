@@ -1,4 +1,4 @@
-import type { IRFillet } from '@bushscad/ir';
+import type { IRFillet, IRSketch, IRExtrude } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { buildInteractionProvenance } from '../../src/metadata/eval-interaction-provenance.js';
 import { evalOk } from '../core/test-support.js';
@@ -348,6 +348,53 @@ part plate {
         (instance) => instance.definitionId === repeated?.[0]?.id,
       ).length,
     ).toBeGreaterThanOrEqual(2);
+  });
+
+  it('keeps the links visible at each sketch declaration even for delayed consumers', () => {
+    const file = 'model.bscd';
+    const span = { file, line: 1, col: 2, endLine: 1, endCol: 23 };
+    const sketch = (name: string): IRSketch => ({
+      kind: 'sketch',
+      name,
+      span,
+      primitive: { kind: 'circle', diameter: 5 },
+      placement: null,
+    });
+    const consume = (name: string, offsetX: number): IRExtrude => ({
+      kind: 'extrude',
+      objName: name + '_body',
+      sketchName: name,
+      depth: 4,
+      from: { faceRef: 'base.top', offsetX },
+      symmetric: false,
+      wrap: false,
+      span,
+    });
+    const result = buildInteractionProvenance(file, [
+      sketch('a'),
+      sketch('b'),
+      sketch('c'),
+      sketch('d'),
+      consume('b', 2),
+      consume('a', 1),
+      consume('c', 3),
+      consume('b', 4),
+    ]);
+    const ids = result.entities
+      .filter((entity) => entity.kind === 'sketch')
+      .map((entity) => entity.id);
+    expect(ids).toHaveLength(4);
+    expect(result.sketchDefinitions).toHaveLength(1);
+    expect(result.sketchDefinitions![0].entityIds).toEqual(ids);
+    expect(
+      result.sketchInstances!.map((instance) => instance.entityIds),
+    ).toEqual([
+      ids.slice(0, 2),
+      ids.slice(0, 1),
+      ids.slice(0, 3),
+      ids.slice(0, 2),
+      ids.slice(0, 1),
+    ]);
   });
 
   it('gives generated objects authored array instance paths', () => {
