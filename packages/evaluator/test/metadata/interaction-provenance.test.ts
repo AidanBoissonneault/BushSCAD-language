@@ -60,6 +60,46 @@ describe('evaluated interaction provenance', () => {
     expect(bodies[0]?.effectIds.length).toBeGreaterThan(1);
   });
 
+  it('finds a global part until a local output shadows it, even after changing parts', () => {
+    const file = 'parts.bscd';
+    const span = { file, line: 1, col: 1, endLine: 1, endCol: 20 };
+    const { entities, effects } = buildInteractionProvenance(file, [
+      { kind: 'part', name: 'base', color: null, span },
+      { kind: 'part', name: 'holder', color: null, span },
+      {
+        kind: 'fuse',
+        targets: ['base'],
+        span: { ...span, line: 2, endLine: 2 },
+      },
+      { kind: 'part', name: 'base', color: null, span },
+      {
+        kind: 'fuse',
+        targets: ['base'],
+        span: { ...span, line: 3, endLine: 3 },
+      },
+      { kind: 'part', name: 'holder', color: null, span },
+      {
+        kind: 'fuse',
+        targets: ['base'],
+        span: { ...span, line: 4, endLine: 4 },
+      },
+    ]);
+    const [base, holder, localHolder, localBase] = entities;
+    expect(entities).toHaveLength(4);
+    expect(localHolder.ownerId).toBe(holder.id);
+    expect(localBase.ownerId).toBe(base.id);
+    expect(effects.map((effect) => effect.inputEntityIds)).toEqual([
+      [base.id],
+      [base.id],
+      [localHolder.id],
+    ]);
+    expect(effects.map((effect) => effect.outputEntityIds)).toEqual([
+      [localHolder.id],
+      [localBase.id],
+      [localHolder.id],
+    ]);
+  });
+
   it('recompiles unchanged source with identical IDs and ordering', () => {
     const first = evalOk(SOURCE).program.interaction;
     const second = evalOk(SOURCE).program.interaction;

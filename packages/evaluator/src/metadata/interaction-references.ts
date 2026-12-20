@@ -8,16 +8,15 @@ import {
   type SourceSpan,
 } from '@bushscad/ir';
 import type { OperationSelectionUsage } from '../pipeline/operation-access.js';
-import {
-  lookupInteractionEntity,
-  type MutableInteractionEntity,
+import type {
+  InteractionEntityIndex,
+  MutableInteractionEntity,
 } from './interaction-entities.js';
 
 /** Face and edge selections must remain distinct from their owning solid. */
 export function interactionReferences(
   entrypoint: string,
-  entities: MutableInteractionEntity[],
-  byName: Map<string, MutableInteractionEntity>,
+  index: InteractionEntityIndex,
 ) {
   const references = new Map<string, PendingReference>();
 
@@ -40,12 +39,8 @@ export function interactionReferences(
           ? `${target.label}:${JSON.stringify(resolvedPlacement)}`
           : target.label,
       );
-      if (!byName.has(targetId)) {
-        const owner = lookupInteractionEntity(
-          byName,
-          target.ownerEntity,
-          ownerId,
-        );
+      if (!index.globals.has(targetId)) {
+        const owner = index.lookup(target.ownerEntity, ownerId);
         const entity: MutableInteractionEntity = {
           id: targetId,
           kind,
@@ -58,8 +53,8 @@ export function interactionReferences(
           ...(resolvedPlacement ? { placement: resolvedPlacement } : {}),
           rendered: false,
         };
-        entities.push(entity);
-        byName.set(targetId, entity);
+        index.entities.push(entity);
+        index.globals.set(targetId, entity);
       }
       mergeReference(references, entrypoint, target.source, targetId);
     }

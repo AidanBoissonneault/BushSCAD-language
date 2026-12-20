@@ -2,6 +2,7 @@ import {
   interactionId,
   interactionSpanKey,
   type IROp,
+  type SourceSpan,
   type InteractionEffect,
   type InteractionEntity,
   type InteractionEntityKind,
@@ -17,43 +18,69 @@ export type MutableInteractionEntity = Omit<
   instancePath?: string;
 };
 
-/** A sketch and its resulting solid can share a name without sharing an identity. */
-export function ensureInteractionEntity(
-  entities: MutableInteractionEntity[],
-  byName: Map<string, MutableInteractionEntity>,
+type Names = Map<string, MutableInteractionEntity>;
+
+/** A part can be revisited after another part has used the same local names.
+ * Keep separate tables so each lookup uses just the authored name. */
+export function interactionEntityIndex(
   entrypoint: string,
-  name: string,
-  kind: InteractionEntityKind,
-  source: InteractionDeclarationSource,
-  ownerId?: string,
-): MutableInteractionEntity {
-  const key = scopedName(ownerId, name);
-  const existing = byName.get(key);
-  if (existing?.kind === kind) return existing;
-  const entity: MutableInteractionEntity = {
-    id: interactionId('entity', entrypoint, source.span, name, name),
-    kind,
-    name,
-    ...(ownerId ? { ownerId } : {}),
-    declarationSpan: source.span,
-    ...(source.linkSpan ? { linkSpan: source.linkSpan } : {}),
-    effectIds: [],
-    instancePath: source.name ?? name,
-    rendered: false,
-  };
-  entities.push(entity);
-  byName.set(key, entity);
-  return entity;
+  sourceFor: (span: SourceSpan) => InteractionDeclarationSource,
+) {
+  const entities: MutableInteractionEntity[] = [];
+  const globals: Names = new Map();
+  const parts = new Map<string, Names>();
+
+  function namesFor(ownerId?: string): Names {
+    if (!ownerId) return globals;
+    let names = parts.get(ownerId);
+    if (!names) {
+      names = new Map();
+      parts.set(ownerId, names);
+    }
+    return names;
+  }
+
+  /** A sketch and its resulting solid can share a name without sharing an identity. */
+  function ensure(
+    name: string,
+    kind: InteractionEntityKind,
+    span: SourceSpan,
+    ownerId?: string,
+  ): MutableInteractionEntity {
+    const names = namesFor(ownerId);
+    const existing = names.get(name);
+    if (existing?.kind === kind) return existing;
+    const source = sourceFor(span);
+    const entity: MutableInteractionEntity = {
+      id: interactionId('entity', entrypoint, source.span, name, name),
+      kind,
+      name,
+      ...(ownerId ? { ownerId } : {}),
+      declarationSpan: source.span,
+      ...(source.linkSpan ? { linkSpan: source.linkSpan } : {}),
+      effectIds: [],
+      instancePath: source.name ?? name,
+      rendered: false,
+    };
+    entities.push(entity);
+    names.set(name, entity);
+    return entity;
+  }
+
+  /** An unbound local name can still refer to a global part. */
+  function lookup(
+    name: string,
+    ownerId?: string,
+  ): MutableInteractionEntity | undefined {
+    return (
+      (ownerId ? parts.get(ownerId)?.get(name) : undefined) ?? globals.get(name)
+    );
+  }
+
+  return { entities, globals, ensure, lookup };
 }
 
-/** Part-local names shadow global declarations. */
-export function lookupInteractionEntity(
-  entities: Map<string, MutableInteractionEntity>,
-  name: string,
-  ownerId?: string,
-): MutableInteractionEntity | undefined {
-  return entities.get(scopedName(ownerId, name)) ?? entities.get(name);
-}
+export type InteractionEntityIndex = ReturnType<typeof interactionEntityIndex>;
 
 /** An effect's stable path includes every output in operation order, even
  * repeated fuse targets. Each entity still receives one link per effect. */
@@ -117,8 +144,4 @@ export function markGeneratedInteractionInstances(
       entity.instancePath = `${entity.instancePath ?? entity.name}[${index}]`;
     });
   }
-}
-
-function scopedName(ownerId: string | undefined, name: string): string {
-  return ownerId ? `${ownerId}::${name}` : name;
 }

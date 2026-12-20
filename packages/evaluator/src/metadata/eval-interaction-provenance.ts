@@ -11,9 +11,8 @@ import {
   declarationLookup,
 } from './interaction-declarations.js';
 import {
-  ensureInteractionEntity,
   connectInteractionEffect,
-  lookupInteractionEntity,
+  interactionEntityIndex,
   markGeneratedInteractionInstances,
   type MutableInteractionEntity,
 } from './interaction-entities.js';
@@ -29,14 +28,15 @@ export function buildInteractionProvenance(
   ast?: Program,
   invocationTraces: readonly InteractionInvocationTrace[] = [],
 ): InteractionSnapshot {
-  const entities: MutableInteractionEntity[] = [];
-  const entityByName = new Map<string, MutableInteractionEntity>();
   const effects: InteractionEffect[] = [];
-  const references = interactionReferences(entrypoint, entities, entityByName);
   let currentPart: MutableInteractionEntity | undefined;
   const sourceFor = declarationLookup(
     ast ? collectInteractionDeclarationSpans(ast) : [],
   );
+
+  const index = interactionEntityIndex(entrypoint, sourceFor);
+  const { entities } = index;
+  const references = interactionReferences(entrypoint, index);
 
   /** Bind named inputs before outputs replace them. Selectors refer to
    * the owner visible after the operation has taken effect. */
@@ -51,29 +51,15 @@ export function buildInteractionProvenance(
   ): InteractionEffect {
     const inputs: MutableInteractionEntity[] = [];
     for (const name of semanticInputs) {
-      const entity = lookupInteractionEntity(entityByName, name, ownerId);
+      const entity = index.lookup(name, ownerId);
       if (entity) inputs.push(entity);
     }
     const outputs: MutableInteractionEntity[] = [];
     for (const name of semanticOutputs) {
-      outputs.push(
-        ensureInteractionEntity(
-          entities,
-          entityByName,
-          entrypoint,
-          name,
-          entityKind(op),
-          sourceFor(op.span),
-          ownerId,
-        ),
-      );
+      outputs.push(index.ensure(name, entityKind(op), op.span, ownerId));
     }
     for (const { target } of selections) {
-      const entity = lookupInteractionEntity(
-        entityByName,
-        target.ownerEntity,
-        ownerId,
-      );
+      const entity = index.lookup(target.ownerEntity, ownerId);
       if (entity) inputs.push(entity);
     }
     return connectInteractionEffect(entrypoint, op, inputs, outputs);
@@ -81,26 +67,12 @@ export function buildInteractionProvenance(
 
   for (const op of ops) {
     if (op.kind === 'part') {
-      currentPart = ensureInteractionEntity(
-        entities,
-        entityByName,
-        entrypoint,
-        op.name,
-        'part',
-        sourceFor(op.span),
-      );
+      currentPart = index.ensure(op.name, 'part', op.span);
       continue;
     }
     const access = semanticAccess(op);
     if (!currentPart && access.semanticOutputs.length > 0) {
-      currentPart = ensureInteractionEntity(
-        entities,
-        entityByName,
-        entrypoint,
-        '__default__',
-        'part',
-        sourceFor(op.span),
-      );
+      currentPart = index.ensure('__default__', 'part', op.span);
     }
     const ownerId = currentPart?.id;
     effects.push(connectOperation(op, access, ownerId));
