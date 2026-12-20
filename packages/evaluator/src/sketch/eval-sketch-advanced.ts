@@ -1,35 +1,21 @@
-/**
- * @author Aidan Boissonneault
- * @file eval-sketch-advanced.ts
- * @purpose Evaluates sketch advanced for the sketch in evaluator package.
- * @last-edited October 6, 2026
- */
-
-import type { IRPrimitive, SketchPrimitive } from '@bushscad/ir';
+import type {
+  ASTSourceSpan,
+  Expr,
+  IRPrimitive,
+  SketchPrimitive,
+} from '@bushscad/ir';
 import { addError } from '../core/eval-context.js';
 import { evalNum } from '../expressions/eval-expressions.js';
 import type { EvalCtx } from '../core/eval-types.js';
 import { evalEllipseSketch } from './eval-ellipse-sketch.js';
+import { clonePrimitive } from '../geometry/eval-primitive-clone.js';
+import type { PrimitiveEvaluator } from './primitives/types.js';
 
-/**
- * Defines the `PrimitiveEvaluator` callback contract used by the sketch layer.
- */
-type PrimitiveEvaluator = (
-  primitive: SketchPrimitive,
-  ctx: EvalCtx,
-) => IRPrimitive | null;
-
-/**
- * Result of advanced sketch accepts { handled: true; primitive: IRPrimitive | null } and {
- * handled: false }.
- */
 type AdvancedSketchResult =
-  | { handled: true; primitive: IRPrimitive | null }
-  | { handled: false };
+  { handled: true; primitive: IRPrimitive | null } | { handled: false };
 
-/**
- * Evaluates advanced sketch primitive with the current evaluation context.
- */
+/** A recognized operation may fail validation. Only unrecognized forms
+ * should fall through to the core primitive handlers. */
 export function evalAdvancedSketchPrimitive(
   prim: SketchPrimitive,
   ctx: EvalCtx,
@@ -87,27 +73,23 @@ export function evalAdvancedSketchPrimitive(
   }
 }
 
-/**
- * Evaluates sketch-level construction wrappers.
- * Construction geometry must remain visible to preview/constraints while being
- * excluded from profile wires that create solid faces.
- */
+/** Preserve placement and alias structure even when the sketch only
+ * supplies construction lines for previews and constraints. */
 function evalConstructionSketch(
   primitive: SketchPrimitive,
   ctx: EvalCtx,
   evalPrimitive: PrimitiveEvaluator,
 ): IRPrimitive | null {
   const evaluated = evalPrimitive(primitive, ctx);
-  return evaluated ? markConstruction(evaluated) : null;
+  return evaluated ? clonePrimitive(evaluated, markConstruction) : null;
 }
 
-/**
- * Evaluates sketch offset with the current evaluation context.
- */
+/** Keep exact offsets limited to shapes whose dimensions can be adjusted
+ * analytically. Evaluate the distance before the operand for diagnostics. */
 function evalSketchOffset(
   primitive: SketchPrimitive,
-  distanceExpr: import('@bushscad/ir').Expr,
-  span: import('@bushscad/ir').ASTSourceSpan,
+  distanceExpr: Expr,
+  span: ASTSourceSpan,
   ctx: EvalCtx,
   evalPrimitive: PrimitiveEvaluator,
 ): IRPrimitive | null {
@@ -140,13 +122,12 @@ function evalSketchOffset(
   return null;
 }
 
-/**
- * Evaluates sketch fillet with the current evaluation context.
- */
+/** Rectangles have an exact rounded representation. Reject other inputs
+ * instead of approximating their boundary. */
 function evalSketchFillet(
   primitive: SketchPrimitive,
-  radiusExpr: import('@bushscad/ir').Expr,
-  span: import('@bushscad/ir').ASTSourceSpan,
+  radiusExpr: Expr,
+  span: ASTSourceSpan,
   ctx: EvalCtx,
   evalPrimitive: PrimitiveEvaluator,
 ): IRPrimitive | null {
@@ -169,12 +150,10 @@ function evalSketchFillet(
   return null;
 }
 
-/**
- * Evaluates spline sketch with the current evaluation context.
- */
+/** Only a two-point spline can be lowered to the supported straight segment. */
 function evalSplineSketch(
-  points: [import('@bushscad/ir').Expr, import('@bushscad/ir').Expr][],
-  span: import('@bushscad/ir').ASTSourceSpan,
+  points: [Expr, Expr][],
+  span: ASTSourceSpan,
   ctx: EvalCtx,
 ): IRPrimitive | null {
   const coords = points.map(
@@ -196,12 +175,10 @@ function evalSplineSketch(
   return null;
 }
 
-/**
- * Evaluates unsupported sketch operation with the current evaluation context.
- */
+/** Keep recognized but unsupported calls attached to the caller's span. */
 function evalUnsupportedSketchOperation(
   operation: string,
-  span: import('@bushscad/ir').ASTSourceSpan,
+  span: ASTSourceSpan,
   ctx: EvalCtx,
 ): IRPrimitive | null {
   addError(
@@ -212,9 +189,8 @@ function evalUnsupportedSketchOperation(
   return null;
 }
 
-/**
- * Updates state to record construction.
- */
+/** Exclude non-segment leaves from filled wires while retaining every
+ * profile segment as construction geometry. */
 function markConstruction(primitive: IRPrimitive): IRPrimitive {
   if (primitive.kind === 'profile') {
     return {
@@ -223,16 +199,6 @@ function markConstruction(primitive: IRPrimitive): IRPrimitive {
         ...segment,
         construction: true,
       })),
-    };
-  }
-  if (primitive.kind === 'sketchAt' || primitive.kind === 'sketchAlias') {
-    return { ...primitive, primitive: markConstruction(primitive.primitive) };
-  }
-  if (primitive.kind === 'sketchBoolean') {
-    return {
-      ...primitive,
-      left: markConstruction(primitive.left),
-      right: markConstruction(primitive.right),
     };
   }
   return { kind: 'profile', segments: [] };
