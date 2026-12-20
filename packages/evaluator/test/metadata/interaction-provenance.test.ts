@@ -1,4 +1,6 @@
+import type { IRFillet } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
+import { buildInteractionProvenance } from '../../src/metadata/eval-interaction-provenance.js';
 import { evalOk } from '../core/test-support.js';
 
 const SOURCE = `
@@ -183,6 +185,54 @@ part plate {
     expect(reference.segments.length).toBeGreaterThan(0);
     for (const segment of reference.segments)
       expect(segment.targetIds).toEqual(ids);
+  });
+
+  it('extends the first matching source segment and preserves duplicate entries', () => {
+    function fillet(file: string, id: string, columns: number[]): IRFillet {
+      const span = { file, line: 2, col: 2, endLine: 2, endCol: 22 };
+      return {
+        kind: 'fillet',
+        target: 'body.top.edges',
+        radius: 1,
+        span,
+        selection: {
+          id,
+          label: 'body.top.edges',
+          ownerEntity: 'body',
+          selectorKind: 'face-edges',
+          topologyKind: 'edge',
+          source: {
+            selectorSpan: span,
+            segmentSpans: columns.map((col) => ({
+              span: { ...span, col, endCol: col + 3 },
+            })),
+          },
+        },
+      };
+    }
+    const file = 'src/model.bscd';
+    const { references, entities } = buildInteractionProvenance(file, [
+      fillet(file, 'first', [3, 3, 8]),
+      fillet('src\\model.bscd', 'second', [8, 3, 15, 15]),
+      fillet(file, 'third', [15]),
+    ]);
+    const ids = entities
+      .filter((entity) => entity.kind === 'edge')
+      .map((entity) => entity.id);
+    expect(ids).toHaveLength(3);
+    expect(references).toHaveLength(1);
+    expect(references[0].targetIds).toEqual(ids);
+    expect(
+      references[0].segments.map(({ span, targetIds }) => [
+        span.col,
+        ...targetIds,
+      ]),
+    ).toEqual([
+      [3, ids[0], ids[1]],
+      [3, ids[0]],
+      [8, ids[0], ids[1]],
+      [15, ids[1], ids[2]],
+    ]);
   });
 
   it('groups reusable sketch geometry and records every distinct consumption', () => {
