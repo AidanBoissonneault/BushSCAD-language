@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file eval-sketch-op-emission.ts
- * @purpose Evaluates sketch op emission for the geometry in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type {
   ComponentStatement,
   IRSketch,
@@ -17,10 +10,9 @@ import {
   evalSketchPlacementInfo,
   rememberSurfaceBoundSketch,
 } from './eval-surface-bound-sketch.js';
-import { evaluatedSketchComponentMembers } from '../sketch/eval-sketch-component-members.js';
+import { recordSketchComponentMembers } from '../sketch/eval-sketch-component-members.js';
 
 /**
- * Emits a sketch operation and stores the primitive/placement metadata used downstream.
  * Object operations and UI previews all consume the same sketch maps, so
  * sketch emission is centralized before geometry lowering.
  */
@@ -38,9 +30,7 @@ export function emitSketchOp(
   ctx.thisContext = prevThisContext;
   if (prim === null) return;
   ctx.sketches.set(irName, prim);
-  for (const member of evaluatedSketchComponentMembers(prim)) {
-    ctx.sketchComponentMembers.add(member);
-  }
+  recordSketchComponentMembers(prim, ctx.sketchComponentMembers);
   ctx.sketchPlacements.set(irName, placement);
   ctx.sketchExplicitPlacements.set(irName, stmt.placement !== undefined);
   rememberSurfaceBoundSketch(ctx, irName, surfaceBound);
