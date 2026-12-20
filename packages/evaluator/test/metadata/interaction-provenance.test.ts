@@ -263,6 +263,27 @@ part plate {
     expect(new Set(instances?.map((instance) => instance.id)).size).toBe(3);
   });
 
+  it('retains the first zero-offset consumer and fills only unplaced loft bases', () => {
+    const snapshot = evalOk(`sketch a = circle(2);
+sketch b = circle(4);
+obj c = loft(a, b, height: 10);
+obj d = extrude(a, 3);`).program.interaction!;
+    const instances = snapshot.sketchInstances!;
+    const [base, top] = snapshot.sketchDefinitions!;
+    expect(
+      instances.map((instance) => [
+        instance.definitionId,
+        instance.sourceSpan.line,
+        instance.localOffsetZ,
+      ]),
+    ).toEqual([
+      [base.id, 3, 0],
+      [top.id, 3, 10],
+      [top.id, 2, undefined],
+    ]);
+    expect(instances[2]).not.toHaveProperty('localOffsetZ');
+  });
+
   it('keeps same-named cut results distinct from their source sketches', () => {
     const snapshot = evalOk(`
 part plate {

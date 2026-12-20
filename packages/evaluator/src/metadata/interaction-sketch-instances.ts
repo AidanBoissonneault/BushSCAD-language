@@ -8,12 +8,12 @@ import {
   type Workplane,
 } from '@bushscad/ir';
 import type { InteractionDeclarationSource } from './interaction-declarations.js';
-
 import type { MutableInteractionEntity } from './interaction-entities.js';
 
 type SketchRecord = {
   definition: InteractionSketchDefinition;
   op: IRSketch;
+  defaultUsed: boolean;
 };
 
 /** The live symbol table loses sketches when an object reuses their name. */
@@ -82,6 +82,29 @@ export function buildInteractionSketchInstances(
     return definition;
   }
 
+  /** A zero-offset consumer at the authored placement already claims the
+   * fallback key. Preserve that first consumer's source and wrap status. */
+  function recordUses(op: IROp): void {
+    for (const use of sketchUses(op)) {
+      const sketch = sketches.get(scoped(partName, use.name));
+      if (!sketch) continue;
+      const placement = use.placement ?? sketch.op.placement;
+      if (placement === sketch.op.placement && (use.localOffsetZ ?? 0) === 0) {
+        if (sketch.defaultUsed) continue;
+        sketch.defaultUsed = true;
+      }
+      addInstance(instances, entrypoint, sketch, {
+        partName,
+        partEntityId,
+        sourceSpan: op.span,
+        placement,
+        workplane,
+        localOffsetZ: use.localOffsetZ,
+        unsupportedReason: sketchUnsupportedReason(sketch.op, op),
+      });
+    }
+  }
+
   for (const op of ops) {
     if (op.kind === 'part') {
       partName = op.name;
@@ -90,26 +113,19 @@ export function buildInteractionSketchInstances(
     }
     if (op.kind === 'sketch') {
       const definition = definitionFor(op);
-      sketches.set(scoped(partName, op.name), { definition, op });
+      sketches.set(scoped(partName, op.name), {
+        definition,
+        op,
+        defaultUsed: false,
+      });
       continue;
     }
 
-    for (const use of sketchUses(op)) {
-      const sketch = sketches.get(scoped(partName, use.name));
-      if (!sketch) continue;
-      addInstance(instances, entrypoint, sketch, {
-        partName,
-        partEntityId,
-        sourceSpan: op.span,
-        placement: use.placement ?? sketch.op.placement,
-        workplane,
-        localOffsetZ: use.localOffsetZ,
-        unsupportedReason: sketchUnsupportedReason(sketch.op, op),
-      });
-    }
+    recordUses(op);
   }
 
   for (const [key, sketch] of sketches) {
+    if (sketch.defaultUsed) continue;
     const owner = key.slice(0, key.indexOf('\u0000'));
     addInstance(instances, entrypoint, sketch, {
       partName: owner,
@@ -132,7 +148,8 @@ type InstanceInput = Omit<
   'id' | 'definitionId' | 'entityIds'
 >;
 
-/** Keep the first consumer when the fallback pass revisits its placement. */
+/** Equivalent placements can come from separate references or sketches.
+ * Preserve the first consumer even when the placement objects differ. */
 function addInstance(
   instances: Map<string, InteractionSketchInstance>,
   entrypoint: string,
