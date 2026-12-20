@@ -1,6 +1,8 @@
 import {
   interactionId,
   interactionSpanKey,
+  type IROp,
+  type InteractionEffect,
   type InteractionEntity,
   type InteractionEntityKind,
 } from '@bushscad/ir';
@@ -53,24 +55,47 @@ export function lookupInteractionEntity(
   return entities.get(scopedName(ownerId, name)) ?? entities.get(name);
 }
 
-/** Repeated inputs must only receive an effect once. */
-export function uniqueInteractionEntities(
+/** An effect's stable path includes every output in operation order, even
+ * repeated fuse targets. Each entity still receives one link per effect. */
+export function connectInteractionEffect(
+  entrypoint: string,
+  op: IROp,
+  dependencies: MutableInteractionEntity[],
+  outputs: MutableInteractionEntity[],
+): InteractionEffect {
+  const inputs = distinctEntities(dependencies);
+  const affected = [...inputs, ...outputs];
+  const id = interactionId(
+    'effect',
+    entrypoint,
+    op.span,
+    op.kind,
+    affected.map((entity) => entity.name).join(','),
+  );
+  for (const entity of distinctEntities(affected)) entity.effectIds.push(id);
+  return {
+    id,
+    kind: op.kind,
+    span: op.span,
+    inputEntityIds: inputs.map((entity) => entity.id),
+    outputEntityIds: distinctEntities(outputs).map((entity) => entity.id),
+  };
+}
+
+/** Name and selector references can point to the same entity. Most operations
+ * have at most one input and one output, so avoid a set for those pairs. */
+function distinctEntities(
   entities: MutableInteractionEntity[],
 ): MutableInteractionEntity[] {
   if (entities.length < 2) return entities;
+  if (entities.length === 2)
+    return entities[0].id === entities[1].id ? [entities[0]] : entities;
   const seen = new Set<string>();
   return entities.filter(({ id }) => {
     if (seen.has(id)) return false;
     seen.add(id);
     return true;
   });
-}
-
-/** Snapshots use IDs to avoid serializing entire entities for every effect. */
-export function interactionEntityIds(
-  entities: MutableInteractionEntity[],
-): string[] {
-  return [...new Set(entities.map((entity) => entity.id))];
 }
 
 /** Unrolled objects share a declaration but need distinct selection paths. */

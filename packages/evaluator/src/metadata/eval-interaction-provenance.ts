@@ -20,10 +20,9 @@ import {
 } from './interaction-declarations.js';
 import {
   ensureInteractionEntity,
-  interactionEntityIds,
+  connectInteractionEffect,
   lookupInteractionEntity,
   markGeneratedInteractionInstances,
-  uniqueInteractionEntities,
   type MutableInteractionEntity,
 } from './interaction-entities.js';
 import { buildInteractionSketchInstances } from './interaction-sketch-instances.js';
@@ -46,6 +45,47 @@ export function buildInteractionProvenance(
     ast ? collectInteractionDeclarationSpans(ast) : [],
   );
 
+  /** Bind named inputs before outputs replace them. Selectors refer to
+   * the owner visible after the operation has taken effect. */
+  function connectOperation(
+    op: IROp,
+    {
+      semanticInputs,
+      semanticOutputs,
+      selections,
+    }: ReturnType<typeof semanticAccess>,
+    ownerId?: string,
+  ): InteractionEffect {
+    const inputs: MutableInteractionEntity[] = [];
+    for (const name of semanticInputs) {
+      const entity = lookupInteractionEntity(entityByName, name, ownerId);
+      if (entity) inputs.push(entity);
+    }
+    const outputs: MutableInteractionEntity[] = [];
+    for (const name of semanticOutputs) {
+      outputs.push(
+        ensureInteractionEntity(
+          entities,
+          entityByName,
+          entrypoint,
+          name,
+          entityKind(op),
+          sourceFor(op.span),
+          ownerId,
+        ),
+      );
+    }
+    for (const { target } of selections) {
+      const entity = lookupInteractionEntity(
+        entityByName,
+        target.ownerEntity,
+        ownerId,
+      );
+      if (entity) inputs.push(entity);
+    }
+    return connectInteractionEffect(entrypoint, op, inputs, outputs);
+  }
+
   for (const op of ops) {
     if (op.kind === 'part') {
       currentPart = ensureInteractionEntity(
@@ -58,12 +98,8 @@ export function buildInteractionProvenance(
       );
       continue;
     }
-    const {
-      semanticOutputs: outputNames,
-      semanticInputs,
-      selections,
-    } = semanticAccess(op);
-    if (!currentPart && outputNames.length > 0) {
+    const access = semanticAccess(op);
+    if (!currentPart && access.semanticOutputs.length > 0) {
       currentPart = ensureInteractionEntity(
         entities,
         entityByName,
@@ -73,67 +109,15 @@ export function buildInteractionProvenance(
         sourceFor(op.span),
       );
     }
-    // Resolve dependencies before a same-named output (for example
-    // `sketch hole` then `obj hole = cut(...)`) replaces the scoped name.
-    const namedInputs = semanticInputs
-      .map((name) =>
-        lookupInteractionEntity(entityByName, name, currentPart?.id),
-      )
-      .filter(
-        (entity): entity is MutableInteractionEntity => entity !== undefined,
-      );
-    const outputs = outputNames.map((name) =>
-      ensureInteractionEntity(
-        entities,
-        entityByName,
-        entrypoint,
-        name,
-        entityKind(op),
-        sourceFor(op.span),
-        currentPart?.id,
-      ),
-    );
-    const selectionInputs = selections
-      .map(({ target: selection }) =>
-        lookupInteractionEntity(
-          entityByName,
-          selection.ownerEntity,
-          currentPart?.id,
-        ),
-      )
-      .filter(
-        (entity): entity is MutableInteractionEntity => entity !== undefined,
-      );
-    const inputs = uniqueInteractionEntities([
-      ...namedInputs,
-      ...selectionInputs,
-    ]);
-    const effectPath = [...inputs, ...outputs]
-      .map((entity) => entity.name)
-      .join(',');
-    const effectId = interactionId(
-      'effect',
-      entrypoint,
-      op.span,
-      op.kind,
-      effectPath,
-    );
-    const affected = uniqueInteractionEntities([...inputs, ...outputs]);
-    for (const entity of affected) entity.effectIds.push(effectId);
-    effects.push({
-      id: effectId,
-      kind: op.kind,
-      span: op.span,
-      inputEntityIds: interactionEntityIds(inputs),
-      outputEntityIds: interactionEntityIds(outputs),
-    });
+    const ownerId = currentPart?.id;
+    effects.push(connectOperation(op, access, ownerId));
     recordSelections(
-      selections,
+      access.selections,
       entrypoint,
       entities,
       entityByName,
       references,
-      currentPart?.id,
+      ownerId,
     );
   }
 

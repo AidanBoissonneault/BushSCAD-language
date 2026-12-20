@@ -230,6 +230,31 @@ part plate {
     expect(cut?.outputEntityIds).toEqual([holes[1]?.id]);
   });
 
+  it('keeps repeated fuse targets in the effect path and links each object once', () => {
+    const snapshot = evalOk(`
+part p {
+  obj first = cube(1);
+  obj other = cube(2);
+  fuse(first, other, first);
+}
+`).program.interaction!;
+    const fuse = snapshot.effects.find((effect) => effect.kind === 'fuse')!;
+    const objects = snapshot.entities.filter(
+      (entity) => entity.kind === 'object',
+    );
+    const ids = objects.map((entity) => entity.id);
+    expect(decodeURIComponent(fuse.id.split('|').at(-1)!)).toBe(
+      'first,other,first,other,first',
+    );
+    expect(fuse.inputEntityIds).toEqual(ids);
+    expect(fuse.outputEntityIds).toEqual(ids);
+    for (const object of objects) {
+      expect(object.effectIds.filter((id) => id === fuse.id)).toEqual([
+        fuse.id,
+      ]);
+    }
+  });
+
   it('keeps loop-unrolled declarations under one logical sketch definition', () => {
     const snapshot = evalOk(`
 part plate {
