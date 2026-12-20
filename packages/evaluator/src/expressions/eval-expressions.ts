@@ -14,7 +14,7 @@ import {
 } from '../references/eval-face-expressions.js';
 import { type SelectionContext } from '../references/eval-resolved-selection.js';
 import { resolveTemplateExpression } from './template/eval-template-expression.js';
-import { applyBinaryOperator, evaluateBinaryTree } from './eval-binary.js';
+import { evaluateBinaryTree } from './eval-binary.js';
 import { resolveIdentifier } from './identifier/eval-identifier.js';
 import { resolveUnitExpression } from './unit/eval-unit-expression.js';
 import { resolveThisExpression } from './this/eval-this-expression.js';
@@ -57,7 +57,7 @@ export function evalExpr(expr: Expr, ctx: EvalCtx): EvalValue {
     case 'identifier':
       return resolveIdentifier(expr, ctx);
     case 'binary':
-      return evaluateBinaryTree(expr, ctx, evalOperand, applyBinaryOperator);
+      return evaluateBinaryTree(expr, ctx, evalOperand, 0);
     case 'unary':
       return evalUnary(expr, ctx);
     case 'ternary':
@@ -83,10 +83,8 @@ export function evalExpr(expr: Expr, ctx: EvalCtx): EvalValue {
   return 0;
 }
 
-// Long formulas are mostly numbers and variables. Keep identifier lookup in
-// its usual handler so missing names and tags use the same resolution order.
+// Repeated variable terms can go straight to the scope and tag lookup.
 function evalOperand(expr: Expr, ctx: EvalCtx): EvalValue {
-  if (expr.kind === 'number') return expr.value;
   if (expr.kind === 'identifier') return resolveIdentifier(expr, ctx);
   return evalExpr(expr, ctx);
 }

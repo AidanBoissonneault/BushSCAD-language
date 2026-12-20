@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file eval-geometry-queries.test.ts
- * @purpose Tests eval geometry queries behavior in the geometry in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type { ASTSourceSpan, Expr, IRAssert } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import type { EvalCtx } from '../../src/core/eval-types.js';
@@ -22,9 +15,7 @@ const span: ASTSourceSpan = {
   endCol: 1,
 };
 
-/**
- * Handles test context in the geometry flow.
- */
+/** Use different source and emitted names to detect missed reference resolution. */
 function testCtx(): EvalCtx {
   return {
     names: new Map([['cube', 'cube_1']]),
@@ -82,6 +73,51 @@ describe('geometry query evaluation', () => {
     ).toBe(true);
   });
 
+  it('evaluates a deeply grouped right branch and defers the whole chain for an unknown measurement', () => {
+    const ctx = testCtx();
+    let total: Expr = identifier('limit');
+    for (let index = 0; index < 12000; index++) {
+      total = binary(number(1), '+', total);
+    }
+    expect(
+      tryEvalAssertCondition(binary(total, '==', number(12010)), ctx),
+    ).toBe(true);
+    ctx.values.delete('limit');
+    expect(
+      tryEvalAssertCondition(binary(total, '==', number(12010)), ctx),
+    ).toBeNull();
+  });
+
+  it('keeps preflight units, zero division and unknown truthiness separate from runtime recovery', () => {
+    const ctx = testCtx();
+    const unit: Expr = { kind: 'unit', unit: 'cm', value: number(2), span };
+    expect(tryEvalAssertCondition(binary(unit, '==', number(2)), ctx)).toBe(
+      true,
+    );
+    expect(
+      tryEvalAssertCondition(binary(number(1), '/', number(0)), ctx),
+    ).toBeNull();
+    expect(
+      tryEvalAssertCondition(
+        binary(number(0), '&&', identifier('missing')),
+        ctx,
+      ),
+    ).toBeNull();
+    expect(
+      tryEvalAssertCondition(
+        { kind: 'unary', op: '!', operand: identifier('missing'), span },
+        ctx,
+      ),
+    ).toBeNull();
+    ctx.values.set('flag', false);
+    expect(
+      tryEvalAssertCondition(binary(number(5), '+', identifier('flag')), ctx),
+    ).toBeNull();
+    expect(
+      tryEvalAssertCondition(binary(number(0), '==', identifier('flag')), ctx),
+    ).toBe(false);
+  });
+
   it('builds deferred IR assert query expressions', () => {
     const ctx = testCtx();
     const result = buildIRAssert(
@@ -114,37 +150,26 @@ describe('geometry query evaluation', () => {
   });
 });
 
-/**
- * Handles number in the geometry flow.
- */
 function number(value: number): Expr {
   return { kind: 'number', value, span };
 }
 
-/**
- * Handles identifier in the geometry flow.
- */
 function identifier(name: string): Expr {
   return { kind: 'identifier', name, span };
 }
 
-/**
- * Handles call in the geometry flow.
- */
 function call(name: string, args: Expr[]): Expr {
   return { kind: 'call', name, args, namedArgs: [], span };
 }
 
-/**
- * Handles binary in the geometry flow.
- */
-function binary(left: Expr, op: string, right: Expr): Expr {
-  return { kind: 'binary', left, op, right, span } as Expr;
+function binary(
+  left: Expr,
+  op: Extract<Expr, { kind: 'binary' }>['op'],
+  right: Expr,
+): Expr {
+  return { kind: 'binary', left, op, right, span };
 }
 
-/**
- * Resolves the face data required by the current selector.
- */
 function faceRef(root: string, face: string): Expr {
   return {
     kind: 'faceRef',

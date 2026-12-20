@@ -5,92 +5,109 @@ import { addError } from '../core/eval-context.js';
 type Binary = Extract<Expr, { kind: 'binary' }>;
 type BinaryOp = Binary['op'];
 
-type EvalOperand<Value> = (expr: Expr, ctx: EvalCtx) => Value;
-type Combine<Value> = (
-  node: Binary,
-  left: Value,
-  right: Value,
-  ctx: EvalCtx,
-) => Value;
+type Operand = EvalValue | null;
+type EvaluateOperand = (expr: Expr, ctx: EvalCtx) => Operand;
+
+/** Literal numbers have the same value in arithmetic and assertion preflight.
+ * Leave identifiers, unit conversion and conditional evaluation to the caller. */
+function operand(expr: Expr, ctx: EvalCtx, evaluate: EvaluateOperand): Operand {
+  return expr.kind === 'number' ? expr.value : evaluate(expr, ctx);
+}
 
 // A small bounded call stack costs less than allocating a work list for each
 // ordinary formula. The bound affects traversal only, never accepted depth.
 const DIRECT_DEPTH = 16;
 
-/** Evaluate both operands in source order, including logical operands.
- * A ternary remains a single operand so its evaluator chooses the branch. */
-export function evaluateBinaryTree<Value>(
+/** Both modes visit logical operands eagerly and preserve diagnostic order.
+ * Runtime expressions recover with zero. Assertion preflight passes null
+ * to defer any operation that needs a missing value or invalid arithmetic. */
+export function evaluateBinaryTree<Recovery extends 0 | null>(
   root: Binary,
   ctx: EvalCtx,
-  evaluate: EvalOperand<Value>,
-  combine: Combine<Value>,
+  evaluate: EvaluateOperand,
+  recovery: Recovery,
   depth = 0,
-): Value {
+): number | boolean | Recovery {
   if (depth === DIRECT_DEPTH)
-    return evaluateDeepTree(root, ctx, evaluate, combine);
+    return evaluateDeepTree(root, ctx, evaluate, recovery);
   const left =
     root.left.kind === 'binary'
-      ? evaluateBinaryTree(root.left, ctx, evaluate, combine, depth + 1)
-      : evaluate(root.left, ctx);
+      ? evaluateBinaryTree(root.left, ctx, evaluate, recovery, depth + 1)
+      : operand(root.left, ctx, evaluate);
   const right =
     root.right.kind === 'binary'
-      ? evaluateBinaryTree(root.right, ctx, evaluate, combine, depth + 1)
-      : evaluate(root.right, ctx);
-  return combine(root, left, right, ctx);
+      ? evaluateBinaryTree(root.right, ctx, evaluate, recovery, depth + 1)
+      : operand(root.right, ctx, evaluate);
+  return combine(root, left, right, ctx, recovery);
 }
 
 /** Left-associative chains only need the original nodes on the stack.
  * Save an intermediate value when a grouped right operand also branches. */
-function evaluateDeepTree<Value>(
+function evaluateDeepTree<Recovery extends 0 | null>(
   root: Binary,
   ctx: EvalCtx,
-  evaluate: EvalOperand<Value>,
-  combine: Combine<Value>,
-): Value {
+  evaluate: EvaluateOperand,
+  recovery: Recovery,
+): number | boolean | Recovery {
   const pending: Array<Binary | null> = [];
-  const lefts: Value[] = [];
+  const lefts: Operand[] = [];
   let current: Expr = root;
   for (;;) {
     while (current.kind === 'binary') {
       pending.push(current);
       current = current.left;
     }
-    let result = evaluate(current, ctx);
+    let result = operand(current, ctx, evaluate);
     while (pending.length) {
       const frame = pending.pop();
+      let combined: number | boolean | Recovery;
       if (!frame) {
-        result = combine(pending.pop()!, lefts.pop()!, result, ctx);
+        combined = combine(pending.pop()!, lefts.pop()!, result, ctx, recovery);
       } else if (frame.right.kind === 'binary') {
-        // The marker resumes this operator with the saved left value once
-        // the entire right subtree, including nested groups, has finished.
+        // Resume this operator with its saved left value after the entire
+        // right subtree has finished, including any nested groups.
         pending.push(frame, null);
         lefts.push(result);
         current = frame.right;
         break;
       } else {
-        result = combine(frame, result, evaluate(frame.right, ctx), ctx);
+        combined = combine(
+          frame,
+          result,
+          operand(frame.right, ctx, evaluate),
+          ctx,
+          recovery,
+        );
       }
+      if (!pending.length) return combined;
+      result = combined;
     }
-    if (!pending.length) return result;
   }
 }
 
-/** Runtime arithmetic diagnoses invalid types and recovers with zero.
- * Assertion preflight must be able to defer the same operation instead. */
-export function applyBinaryOperator(
+/** Only runtime evaluation reports a type error. Assertion preflight must
+ * propagate missing operands even for equality and logical operators. */
+function combine<Recovery extends 0 | null>(
   expr: Binary,
-  left: EvalValue,
-  right: EvalValue,
+  left: Operand,
+  right: Operand,
   ctx: EvalCtx,
-): EvalValue {
+  recovery: Recovery,
+): number | boolean | Recovery {
+  if (left === null || right === null) return recovery;
   if (
     (typeof left !== 'number' || typeof right !== 'number') &&
     isNumericBinaryOperator(expr.op)
   ) {
-    addError(ctx, `Operator '${expr.op}' requires numeric operands`, expr.span);
-    return 0;
+    if (recovery !== null)
+      addError(
+        ctx,
+        `Operator '${expr.op}' requires numeric operands`,
+        expr.span,
+      );
+    return recovery;
   }
-  return evalBinaryValue(expr.op, left, right, 0);
+  return evalBinaryValue(expr.op, left, right, recovery);
 }
 
 /** Equality is strict and logical operators accept truthy values, while
@@ -110,12 +127,12 @@ function isNumericBinaryOperator(op: BinaryOp): boolean {
 }
 
 /** Share arithmetic and strict identity rules between assertion and runtime evaluation. */
-export function evalBinaryValue(
+export function evalBinaryValue<Fallback extends EvalValue | null>(
   op: BinaryOp,
   left: EvalValue,
   right: EvalValue,
-  divideByZero: EvalValue,
-): EvalValue {
+  divideByZero: Fallback,
+): number | boolean | Fallback {
   switch (op) {
     case '+':
       return (left as number) + (right as number);
@@ -146,21 +163,4 @@ export function evalBinaryValue(
     case '||':
       return Boolean(left) || Boolean(right);
   }
-}
-
-/** Arithmetic that needs runtime recovery cannot settle an assertion early. */
-export function evalAssertBinaryValue(
-  op: BinaryOp,
-  left: number | boolean,
-  right: number | boolean,
-): number | boolean | null {
-  if (
-    isNumericBinaryOperator(op) &&
-    (typeof left !== 'number' || typeof right !== 'number')
-  ) {
-    return null;
-  }
-  if (op === '/' && right === 0) return null;
-  const value = evalBinaryValue(op, left, right, 0);
-  return typeof value === 'number' || typeof value === 'boolean' ? value : null;
 }

@@ -1,102 +1,57 @@
-/**
- * @author Aidan Boissonneault
- * @file eval-geometry-assert-values.ts
- * @purpose Evaluates geometry assert values for the geometry in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type { Expr } from '@bushscad/ir';
 import type { EvalCtx } from '../core/eval-types.js';
-import { evalAssertBinaryValue } from '../expressions/eval-binary.js';
+import { evaluateBinaryTree } from '../expressions/eval-binary.js';
 import { evalGeometryQuery } from './eval-geometry-query-metrics.js';
 import { ALL_GEOMETRY_QUERY_FNS } from './geometry-query-sets.js';
 
-/**
- * Assert value accepts number and boolean.
- */
-type AssertValue = number | boolean;
+type AssertValue = number | boolean | null;
 
-/**
- * Try to evaluate an assert condition at compile time.
- * Deterministic asserts can fail during evaluation, while geometry-dependent
- * assertions must be emitted for the OCCT bridge to validate later.
- */
+/** A known false assertion must fail immediately. An unknown result needs
+ * the OCCT geometry and must survive as a deferred operation. */
 export function tryEvalAssertCondition(
   condition: Expr,
   ctx: EvalCtx,
 ): boolean | null {
-  const val = tryEvalAssertExpr(condition, ctx);
-  if (val === null) return null;
-  return Boolean(val);
+  const value = tryEvalAssertExpr(condition, ctx);
+  return value === null ? null : Boolean(value);
 }
 
-/**
- * Try to evaluate any expression for assert purposes.
- * Assert expressions permit a narrower value set than general BushSCAD
- * expressions, and returning null preserves deferred geometry behavior.
- */
-function tryEvalAssertExpr(expr: Expr, ctx: EvalCtx): AssertValue | null {
+/** Preflight only observes numbers and booleans. Unit annotations retain
+ * their authored value here, in step with the deferred assertion format. */
+function tryEvalAssertExpr(expr: Expr, ctx: EvalCtx): AssertValue {
   switch (expr.kind) {
     case 'number':
-      return expr.value;
     case 'bool':
       return expr.value;
     case 'unit':
-      // Evaluates unit-annotated number (degrees, mm, etc.) by using its numeric value.
       return tryEvalAssertExpr(expr.value, ctx);
     case 'identifier':
-      return evalIdentifierAssertExpr(expr, ctx);
+      return readAssertValue(expr.name, ctx);
     case 'binary':
-      return evalBinaryAssertExpr(expr, ctx);
+      return evaluateBinaryTree(expr, ctx, tryEvalAssertExpr, null);
     case 'unary':
-      return evalUnaryAssertExpr(expr, ctx);
+      return applyUnary(expr.op, tryEvalAssertExpr(expr.operand, ctx));
     case 'call':
-      return evalCallAssertExpr(expr, ctx);
+      return ALL_GEOMETRY_QUERY_FNS.has(expr.name)
+        ? evalGeometryQuery(expr.name, expr.args, ctx)
+        : null;
     default:
       return null;
   }
 }
 
-/**
- * Evaluates identifier assert expr with the current evaluation context.
- */
-function evalIdentifierAssertExpr(
-  expr: Expr,
-  ctx: EvalCtx,
-): AssertValue | null {
-  if (expr.kind !== 'identifier') return null;
-  const val = ctx.values.get(expr.name);
-  return typeof val === 'number' || typeof val === 'boolean' ? val : null;
+/** Lists, references and strings in the runtime scope cannot be used as measurements. */
+function readAssertValue(name: string, ctx: EvalCtx): AssertValue {
+  const value = ctx.values.get(name);
+  return typeof value === 'number' || typeof value === 'boolean' ? value : null;
 }
 
-/**
- * Evaluates binary assert expr with the current evaluation context.
- */
-function evalBinaryAssertExpr(expr: Expr, ctx: EvalCtx): AssertValue | null {
-  if (expr.kind !== 'binary') return null;
-  const left = tryEvalAssertExpr(expr.left, ctx);
-  const right = tryEvalAssertExpr(expr.right, ctx);
-  if (left === null || right === null) return null;
-  return evalAssertBinaryValue(expr.op, left, right);
-}
-
-/**
- * Evaluates unary assert expr with the current evaluation context.
- */
-function evalUnaryAssertExpr(expr: Expr, ctx: EvalCtx): AssertValue | null {
-  if (expr.kind !== 'unary') return null;
-  const value = tryEvalAssertExpr(expr.operand, ctx);
+/** A missing measurement must stay unknown even under logical negation. */
+function applyUnary(
+  op: Extract<Expr, { kind: 'unary' }>['op'],
+  value: AssertValue,
+): AssertValue {
   if (value === null) return null;
-  if (expr.op === '!') return !value;
+  if (op === '!') return !value;
   return typeof value === 'number' ? -value : null;
-}
-
-/**
- * Evaluates call assert expr with the current evaluation context.
- */
-function evalCallAssertExpr(expr: Expr, ctx: EvalCtx): number | null {
-  if (expr.kind !== 'call' || !ALL_GEOMETRY_QUERY_FNS.has(expr.name)) {
-    return null;
-  }
-  return evalGeometryQuery(expr.name, expr.args, ctx);
 }
