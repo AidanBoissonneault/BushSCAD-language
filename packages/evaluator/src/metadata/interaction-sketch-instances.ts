@@ -9,6 +9,7 @@ import {
 } from '@bushscad/ir';
 import type { InteractionDeclarationSource } from './interaction-declarations.js';
 import type { InteractionEntityIndex } from './interaction-entities.js';
+import { sketchHash } from './interaction-sketch-hash.js';
 
 type PendingDefinition = Omit<InteractionSketchDefinition, 'entityIds'> & {
   entityIds: string[];
@@ -45,7 +46,7 @@ export function buildInteractionSketchInstances(
   function registerSketch(op: IRSketch): SketchRecord {
     const source = sourceFor(op.span);
     const entityIds = sketchIds.get(partEntityId)?.get(op.name) ?? [];
-    const signature = primitiveHash(op.primitive);
+    const signature = sketchHash(op.primitive);
     const id = interactionId(
       'sketch-definition',
       entrypoint,
@@ -159,7 +160,7 @@ function addInstance(
       entrypoint,
       input.sourceSpan,
       sketch.definition.name,
-      primitiveHash(placementKey),
+      sketchHash(placementKey),
     ),
     definitionId: sketch.definition.id,
     entityIds: sketch.snapshot,
@@ -211,17 +212,6 @@ function sketchUnsupportedReason(
 
 function scoped(partName: string, sketchName: string): string {
   return `${partName}\u0000${sketchName}`;
-}
-
-/** Selections need reproducible identities across evaluations. */
-function primitiveHash(value: unknown): string {
-  const text = typeof value === 'string' ? value : JSON.stringify(value);
-  let hash = 2166136261;
-  for (let index = 0; index < text.length; index++) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(36);
 }
 
 /** Keep the first declaration's links untouched, including any duplicate
