@@ -1,12 +1,5 @@
-/**
- * @author Aidan Boissonneault
- * @file build-part-graph.ts
- * @purpose Adds one part's declarations, operations, and final output to the compilation graph.
- * @last-edited November 3, 2026
- */
-
 import type { IRProgram } from '@bushscad/ir';
-import { operationAccess } from '@bushscad/evaluator';
+import { operationAccess, type OperationAccess } from '@bushscad/evaluator';
 import { GraphAssembly, graphId } from './graph-assembly.js';
 import { CompileLocalRecipeRegistry } from './compile-local-recipes.js';
 import { operationNeedsContinuation } from './operation-continuations.js';
@@ -144,7 +137,7 @@ function addPartOperation(
   const { op, index } = indexedOp;
   const { group } = context;
   const access = operationAccess(op);
-  const outputs = [...access.schedulingOutputs];
+  const outputs = access.schedulingOutputs;
   const key = semanticKey(context.options.entrypoint, group.name, op, index);
   const semanticId = graphId(access.role, key);
   const { recipe, recipeId } = createOperationRecipe(context, op, access);
@@ -171,7 +164,7 @@ function addPartOperation(
 function createOperationRecipe(
   context: PartGraphContext,
   op: PartGroup['ops'][number]['op'],
-  access: ReturnType<typeof operationAccess>,
+  access: OperationAccess,
 ): { recipe: CanonicalRecipe | null; recipeId: string | undefined } {
   const dependencyDigests = dependencyRecipeMap(
     context.group.name,
@@ -203,7 +196,7 @@ function addOperationNode(
   context: PartGraphContext,
   op: PartGroup['ops'][number]['op'],
   index: number,
-  access: ReturnType<typeof operationAccess>,
+  access: OperationAccess,
   outputs: readonly string[],
   outputResources: readonly string[],
   semanticId: string,
@@ -221,7 +214,7 @@ function addOperationNode(
     polarity: access.polarity,
     topologySensitive: access.topologySensitive,
     orderSensitive: access.orderSensitive,
-    continuation: operationNeedsContinuation(op),
+    continuation: operationNeedsContinuation(op, access),
     cacheSafe: Boolean(recipe?.cacheSafe && access.cacheSafe),
     estimatedCost: access.estimatedCost,
     ...(recipe ? { recipeDigest: recipe.digest } : {}),
@@ -233,7 +226,7 @@ function addOperationNode(
 /** Connects an operation's recipe, part scope, input, and topology edges. */
 function connectOperationEdges(
   context: PartGraphContext,
-  access: ReturnType<typeof operationAccess>,
+  access: OperationAccess,
   nodeId: string,
   outputs: readonly string[],
   recipe: CanonicalRecipe | null,
@@ -269,7 +262,7 @@ function addRecipeNode(
   context: PartGraphContext,
   op: PartGroup['ops'][number]['op'],
   recipe: CanonicalRecipe,
-  estimatedCost: ReturnType<typeof operationAccess>['estimatedCost'],
+  estimatedCost: OperationAccess['estimatedCost'],
 ): string {
   return context.assembly.addNode({
     key: recipe.digest,
@@ -318,7 +311,7 @@ function addPartVersion(
   context: PartGraphContext,
   nodeId: string,
   op: PartGroup['ops'][number]['op'],
-  access: ReturnType<typeof operationAccess>,
+  access: OperationAccess,
 ): void {
   const previous = `part:${context.group.name}@${context.partVersion}`;
   context.partVersion++;

@@ -1,12 +1,5 @@
-/**
- * @author Aidan Boissonneault
- * @file operation-continuations.ts
- * @purpose Provides operation continuations behavior for the pipeline parallel compilation in compiler package.
- * @last-edited October 6, 2026
- */
-
-import type { IROp } from '@bushscad/ir';
-import { operationAccess } from '@bushscad/evaluator';
+import type { IRAssert, IROp } from '@bushscad/ir';
+import type { OperationAccess } from '@bushscad/evaluator';
 
 /**
  * Identifies concrete IR nodes that may discover work after geometry completes.
@@ -15,8 +8,11 @@ import { operationAccess } from '@bushscad/evaluator';
  * assertions, and heals have complete task shapes and need dependency edges,
  * not resumable continuation boundaries.
  */
-export function operationNeedsContinuation(op: IROp): boolean {
-  if (!operationAccess(op).continuation) return false;
+export function operationNeedsContinuation(
+  op: IROp,
+  access: OperationAccess,
+): boolean {
+  if (!access.continuation) return false;
   switch (op.kind) {
     case 'fuse':
     case 'heal':
@@ -31,26 +27,20 @@ export function operationNeedsContinuation(op: IROp): boolean {
         typeof op.operation.around !== 'string'
       );
     case 'assert':
-      return (
-        expressionHasGeometryQuery(op.left) ||
-        expressionHasGeometryQuery(op.right)
-      );
+      return access.schedulingInputs.length > 0 || hasGeometryQuery(op);
     default:
       return true;
   }
 }
 
-/**
- * Handles expression has geometry query in the pipeline parallel compilation flow.
- */
-function expressionHasGeometryQuery(
-  expression: Extract<IROp, { kind: 'assert' }>['left'] | undefined,
-): boolean {
-  if (!expression) return false;
-  if (expression.kind === 'query') return true;
-  if (expression.kind !== 'binary') return false;
-  return (
-    expressionHasGeometryQuery(expression.left) ||
-    expressionHasGeometryQuery(expression.right)
-  );
+/** Named queries already supplied scheduling inputs. A query with no
+ * resolved owners still needs a continuation, unlike literal arithmetic. */
+function hasGeometryQuery(op: IRAssert): boolean {
+  const pending = [op.right, op.left];
+  while (pending.length) {
+    const expr = pending.pop()!;
+    if (expr.kind === 'query') return true;
+    if (expr.kind === 'binary') pending.push(expr.right, expr.left);
+  }
+  return false;
 }

@@ -1,11 +1,10 @@
-/**
- * @author Aidan Boissonneault
- * @file compilation-graph.test.ts
- * @purpose Tests compilation graph behavior in the pipeline parallel compilation in compiler package.
- * @last-edited October 6, 2026
- */
-
-import type { CompilationGraph, IROp, IRProgram } from '@bushscad/ir';
+import type {
+  CompilationGraph,
+  IRAssert,
+  IRAssertExpr,
+  IROp,
+  IRProgram,
+} from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import {
   buildCompilationGraph,
@@ -15,9 +14,7 @@ import {
 } from '../../../src/index.js';
 import { compile } from '../test-support.js';
 
-/**
- * Builds the result from the supplied inputs.
- */
+/** A lowering test should fail on a compiler error before inspecting graph details. */
 function build(source: string, entrypoint = 'graph-test.bscd') {
   const compiled = compile(source);
   expect(compiled.ok).toBe(true);
@@ -27,9 +24,7 @@ function build(source: string, entrypoint = 'graph-test.bscd') {
   return result.graph;
 }
 
-/**
- * Handles recipe digests for in the pipeline parallel compilation flow.
- */
+/** Select only semantic operations so shared recipe nodes do not double the count. */
 function recipeDigestsFor(
   graph: CompilationGraph,
   operationKind: IROp['kind'],
@@ -77,10 +72,7 @@ part repeated {
 
   it('includes workplane and content-addressed assets in recipe identity', () => {
     const xy = build('sketch profile = circle(20);', 'xy.bscd');
-    const yz = build(
-      'workplane = YZ; sketch profile = circle(20);',
-      'yz.bscd',
-    );
+    const yz = build('workplane = YZ; sketch profile = circle(20);', 'yz.bscd');
     expect(recipeDigestsFor(xy, 'sketch')[0]).not.toBe(
       recipeDigestsFor(yz, 'sketch')[0],
     );
@@ -158,6 +150,44 @@ part cap {
       { partName: 'housing', dependsOn: [] },
       { partName: 'cap', dependsOn: ['housing'] },
     ]);
+  });
+
+  it('finds geometry in long deferred formulas without rescanning named inputs', () => {
+    const graph = build(
+      'obj base = cube(5); assert(wall_thickness(base)' +
+        ' + 1'.repeat(12000) +
+        ' > 0);',
+    );
+    expect(
+      graph.nodes.find((n) => n.operationKind === 'assert')?.continuation,
+    ).toBe(true);
+  });
+
+  it('distinguishes anonymous queries from literal-only trees without owners', () => {
+    const span = { file: 'formulas.bscd', line: 1, col: 1 };
+    const one: IRAssertExpr = { kind: 'literal', value: 1 };
+    let expr: IRAssertExpr = { kind: 'query', fn: 'clearance', args: [] };
+    for (let i = 0; i < 12000; i++)
+      expr = { kind: 'binary', op: '-', left: one, right: expr };
+    const common: IRAssert = {
+      kind: 'assert',
+      left: one,
+      op: '==',
+      right: one,
+      severity: 'error',
+      message: null,
+      span,
+    };
+    const result = buildCompilationGraph(
+      { parts: [], baseUnitMm: 1, ops: [common, { ...common, right: expr }] },
+      { entrypoint: span.file },
+    );
+    expect(result.diagnostics).toEqual([]);
+    expect(
+      result.graph.nodes
+        .filter((n) => n.operationKind === 'assert')
+        .map((n) => n.continuation),
+    ).toEqual([false, true]);
   });
 
   it('marks continuations from concrete geometry needs rather than broad kinds', () => {
