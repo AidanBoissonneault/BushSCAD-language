@@ -1,11 +1,6 @@
-/**
- * @author Aidan Boissonneault
- * @file drawing-projection.test.ts
- * @purpose Tests drawing projection behavior in the drawing in OpenCascade bridge package.
- * @last-edited October 6, 2026
- */
-
-import { describe, expect, it } from 'vitest';
+import type { DrawingOutputIR } from '@bushscad/ir';
+import { buildDrawingResults } from '../../src/drawing/build-drawings.js';
+import { describe, expect, it, vi } from 'vitest';
 import {
   computeViewBounds,
   projectShapeToClassifiedEdges,
@@ -19,21 +14,12 @@ import {
   buildPointToFaceDimension,
 } from '../../src/drawing/drawing-dimensions.js';
 
-/**
- * point3 represented by [number, number, number].
- */
 type Point3 = [number, number, number];
 
-/**
- * Creates point geometry from the supplied coordinates.
- */
 function point([x, y, z]: Point3) {
   return { X: () => x, Y: () => y, Z: () => z, delete: () => undefined };
 }
 
-/**
- * Resolves the edge data required by the current selector.
- */
 function edge(a: Point3, b: Point3) {
   return {
     _first: { _point: point(a) },
@@ -42,9 +28,7 @@ function edge(a: Point3, b: Point3) {
   };
 }
 
-/**
- * Handles wire in the drawing flow.
- */
+/** Wires compare by handle identity when matching the outer profile. */
 function wire(edges: unknown[]) {
   const self = {
     _edges: edges,
@@ -54,9 +38,7 @@ function wire(edges: unknown[]) {
   return self;
 }
 
-/**
- * Constructs plate shape from the supplied values.
- */
+/** A reversed outer edge and an inner ring exercise traversal and hole handling. */
 function makePlateShape() {
   const outer = wire([
     edge([0, 0, 10], [60, 0, 10]),
@@ -81,9 +63,7 @@ function makePlateShape() {
   return { _faces: [top], _edges: top._edges };
 }
 
-/**
- * Handles explorer in the drawing flow.
- */
+/** Each traversal needs a fresh cursor even when a projection reuses the same shape. */
 function explorer(items: unknown[]) {
   let index = 0;
   return {
@@ -96,9 +76,7 @@ function explorer(items: unknown[]) {
   };
 }
 
-/**
- * Constructs oc from the supplied values.
- */
+/** Expose the same traversal and measurement calls as the projection pipeline. */
 function makeOc() {
   return {
     TopAbs_ShapeEnum: {
@@ -163,9 +141,6 @@ function makeOc() {
     GProp_GProps_1: function () {
       return {
         _center: point([0, 0, 0]),
-        /**
-         * Handles centre of mass in the drawing flow.
-         */
         CentreOfMass() {
           return this._center;
         },
@@ -184,6 +159,64 @@ function makeOc() {
 }
 
 describe('drawing projection', () => {
+  it('reuses bounds for aliases, dimensions and views only during one build', () => {
+    const shape = makePlateShape();
+    const shapes = new Map([
+      ['plate', shape],
+      ['alias', shape],
+    ]);
+    const oc = {
+      ...makeOc(),
+      BRepBndLib: { Add: vi.fn() },
+      Bnd_Box_1: class {
+        Get(...args: { current: number }[]) {
+          [0, 0, 0, 60, 40, 10].forEach((value, i) => {
+            args[i].current = value;
+          });
+        }
+        delete() {}
+      },
+    };
+    const drawing: DrawingOutputIR = {
+      name: 'plate view',
+      view: { objName: 'plate', face: 'top', scale: 1 },
+      dimensions: [
+        { kind: 'obj_extent', objName: 'alias', axis: 'width' },
+        { kind: 'obj_extent', objName: 'unavailable', axis: 'height' },
+        {
+          kind: 'point_to_face',
+          fromObjName: 'plate',
+          fromFace: 'center',
+          toObjName: 'alias',
+          toFace: 'left',
+        },
+      ],
+      exportDxfPath: 'view.dxf',
+      exportSvgPath: 'view.svg',
+      span: { file: 'view.bscd', line: 2, col: 1 },
+    };
+    const build = () =>
+      buildDrawingResults(
+        oc,
+        { drawings: [drawing, { ...drawing, name: 'another' }] },
+        shapes,
+        new Map(),
+      );
+    const result = build();
+    expect(result.map((d) => d.errors)).toEqual([[], []]);
+    expect(result[0].svgContent).toBeTruthy();
+    expect(result[0].dxfContent).toBeTruthy();
+    expect(oc.BRepBndLib.Add).toHaveBeenCalledOnce();
+
+    oc.BRepBndLib.Add.mockImplementationOnce(() => {
+      throw new Error('bad bounds');
+    });
+    const [failed, retry] = build();
+    expect(failed.errors[0].message).toContain('bad bounds');
+    expect(retry).toEqual(result[1]);
+    expect(oc.BRepBndLib.Add).toHaveBeenCalledTimes(3);
+  });
+
   it('joins sampled wire edges in traversal order when edge directions differ', () => {
     const points = sampleWireToPoints(
       makeOc(),

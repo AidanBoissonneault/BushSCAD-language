@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file build-drawings.ts
- * @purpose Builds drawings for the drawing in OpenCascade bridge package.
- * @last-edited October 6, 2026
- */
-
 import type {
   CompileError,
   DrawingDimensionIR,
@@ -25,19 +18,15 @@ import {
   readShapeBounds,
   type Dim2D,
   type Face2DPolygon,
+  type ShapeBounds,
 } from './drawing-projection.js';
 
-/**
- * Context for drawing build, including oc, shape map, and color map.
- */
 type DrawingBuildContext = {
   oc: OC;
   shapeMap: Map<string, OC>;
   colorMap: Map<string, string>;
+  bounds: Map<unknown, ShapeBounds>;
 };
-/**
- * Result of dimension build, including dims and errors.
- */
 type DimensionBuildResult = {
   dims: Dim2D[];
   errors: CompileError[];
@@ -55,15 +44,30 @@ export function buildDrawingResults(
   colorMap: Map<string, string>,
 ): DrawingResult[] {
   if (!drawingProgram || drawingProgram.drawings.length === 0) return [];
-  const context = { oc, shapeMap, colorMap };
+  const context = {
+    oc,
+    shapeMap,
+    colorMap,
+    bounds: new Map<unknown, ShapeBounds>(),
+  };
   return drawingProgram.drawings.map((drawing) =>
     buildDrawingResult(context, drawing),
   );
 }
 
 /**
- * Builds drawing result from the supplied inputs.
+ * Shapes stay fixed until all views are exported. Use the handle as the key
+ * so aliases share work, and save only successful reads for this build.
  */
+function drawingBounds(context: DrawingBuildContext, shape: OC): ShapeBounds {
+  const cached = context.bounds.get(shape);
+  if (cached) return cached;
+  const bounds = readShapeBounds(context.oc, shape);
+  context.bounds.set(shape, bounds);
+  return bounds;
+}
+
+/** A failed projection should leave other views available for export. */
 function buildDrawingResult(
   context: DrawingBuildContext,
   drawing: DrawingOutputIR,
@@ -90,9 +94,7 @@ function buildDrawingResult(
   }
 }
 
-/**
- * Handles project drawing in the drawing flow.
- */
+/** Use projected edges for the view and physical dimensions for annotation spacing. */
 function projectDrawing(
   context: DrawingBuildContext,
   drawing: DrawingOutputIR,
@@ -111,7 +113,7 @@ function projectDrawing(
     fillColor,
   );
   const bounds = computeViewBounds([...visible, ...hidden]);
-  const shapeBounds = readShapeBounds(context.oc, shape);
+  const shapeBounds = drawingBounds(context, shape);
   const padding =
     Math.max(
       shapeBounds.xMax - shapeBounds.xMin,
@@ -139,9 +141,7 @@ function projectDrawing(
   };
 }
 
-/**
- * Builds drawing dimensions from the supplied inputs.
- */
+/** Preserve usable dimensions alongside diagnostics for missing references. */
 function buildDrawingDimensions(
   context: DrawingBuildContext,
   drawing: DrawingOutputIR,
@@ -164,9 +164,7 @@ function buildDrawingDimensions(
   return { dims, errors };
 }
 
-/**
- * Builds drawing dimension from the supplied inputs.
- */
+/** Only extent dimensions can fall back to the viewed shape. */
 function buildDrawingDimension(
   context: DrawingBuildContext,
   drawing: DrawingOutputIR,
@@ -176,7 +174,7 @@ function buildDrawingDimension(
 ): { dimension: Dim2D | null; error: CompileError | null } {
   if (dim.kind === 'obj_extent') {
     const dimShape = context.shapeMap.get(dim.objName) ?? fallbackShape;
-    const bounds = readShapeBounds(context.oc, dimShape);
+    const bounds = drawingBounds(context, dimShape);
     return {
       dimension: buildExtentDimension(
         bounds,
@@ -190,9 +188,7 @@ function buildDrawingDimension(
   return buildPointToFaceDimensionResult(context, drawing, dim, padding);
 }
 
-/**
- * Builds point to face dimension result from the supplied inputs.
- */
+/** Project both endpoints into the view before measuring the separation. */
 function buildPointToFaceDimensionResult(
   context: DrawingBuildContext,
   drawing: DrawingOutputIR,
@@ -207,8 +203,8 @@ function buildPointToFaceDimensionResult(
       error: missingDimensionObjectError(drawing, dim, fromShape, toShape),
     };
   }
-  const fromBounds = readShapeBounds(context.oc, fromShape);
-  const toBounds = readShapeBounds(context.oc, toShape);
+  const fromBounds = drawingBounds(context, fromShape);
+  const toBounds = drawingBounds(context, toShape);
   const from = getFacePoint(fromBounds, dim.fromFace, drawing.view.face);
   const to = getFacePoint(toBounds, dim.toFace, drawing.view.face);
   return {
@@ -217,9 +213,7 @@ function buildPointToFaceDimensionResult(
   };
 }
 
-/**
- * Handles missing dimension object error in the drawing flow.
- */
+/** Keep missing names in authored order when both references fail. */
 function missingDimensionObjectError(
   drawing: DrawingOutputIR,
   dim: Extract<DrawingDimensionIR, { kind: 'point_to_face' }>,
@@ -236,9 +230,7 @@ function missingDimensionObjectError(
   };
 }
 
-/**
- * Handles drawing error result in the drawing flow.
- */
+/** Preserve export destinations so diagnostics can identify the failed view. */
 function drawingErrorResult(
   drawing: DrawingOutputIR,
   errors: CompileError[],
@@ -253,9 +245,6 @@ function drawingErrorResult(
   };
 }
 
-/**
- * Converts the supplied value into readable error text.
- */
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
