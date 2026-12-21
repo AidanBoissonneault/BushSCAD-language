@@ -87,12 +87,15 @@ describe('deferred validation', () => {
 
   it('measures both siblings and both sides in order after a native failure', () => {
     const measured: string[] = [];
+    let released = 0;
     const oc = {
       GProp_GProps_1: class {
         Mass() {
           return 2;
         }
-        delete() {}
+        delete() {
+          released++;
+        }
       },
       BRepGProp: {
         VolumeProperties_1(name: string) {
@@ -120,6 +123,104 @@ describe('deferred validation', () => {
       shapes,
     );
     expect(results.map((r) => r.passed)).toEqual([true, false]);
+    expect(released).toBe(4);
     expect(measured).toEqual(['broken', 'base', 'lid.top', 'lid']);
+  });
+});
+
+describe('native query lifetimes', () => {
+  it('releases every distance workspace, including failed and incomplete solves', () => {
+    const released: string[] = [];
+    const oc = {
+      Extrema_ExtFlag: {},
+      Extrema_ExtAlgo: {},
+      BRepExtrema_DistShapeShape_2: class {
+        constructor(private first: string) {}
+        IsDone() {
+          return this.first !== 'unfinished';
+        }
+        Value() {
+          if (this.first === 'broken') throw new Error('no value');
+          return 3;
+        }
+        delete() {
+          released.push(this.first);
+        }
+      },
+    };
+    const shapes = new Map(
+      ['unfinished', 'broken', 'base', 'lid'].map((name) => [name, name]),
+    );
+    const formulas = program(
+      assertion(query('distance', 'unfinished', 'lid'), '<', literal(0)),
+      assertion(query('clearance', 'broken', 'lid'), '<', literal(0)),
+      assertion(query('distance', 'base', 'lid'), '<', literal(0)),
+      assertion(query('distance', 'base.top', 'lid'), '<', literal(0)),
+    );
+    const results = new OcctQueryEvaluator(oc).validateAssertions(
+      formulas,
+      shapes,
+    );
+    expect(results.map((r) => r.passed)).toEqual([true, true, false, true]);
+    expect(released).toEqual(['unfinished', 'broken', 'base']);
+  });
+
+  it('keeps the smallest separated pair and releases faces even after partial traversal', () => {
+    const released: number[] = [];
+    const distances = [0, 0.0001, 3, null, 5, 4];
+    let scans = 0,
+      solves = 0;
+    const oc = {
+      TopAbs_ShapeEnum: {},
+      Extrema_ExtFlag: {},
+      Extrema_ExtAlgo: {},
+      TopExp_Explorer_2: class {
+        private index = 0;
+        constructor(private shape: string) {}
+        More() {
+          return this.index < 4;
+        }
+        Current() {
+          const id = this.index;
+          return { delete: () => released.push(id) };
+        }
+        Next() {
+          this.index++;
+          if (this.shape === 'broken') throw new Error('invalid face');
+        }
+        delete() {
+          scans++;
+        }
+      },
+      BRepExtrema_DistShapeShape_2: class {
+        IsDone() {
+          return true;
+        }
+        Value() {
+          const distance = distances[solves];
+          if (distance === null) throw new Error('unavailable');
+          return distance;
+        }
+        delete() {
+          solves++;
+        }
+      },
+    };
+    const shapes = new Map([
+      ['base', 'base'],
+      ['broken', 'broken'],
+    ]);
+    const formulas = program(
+      assertion(query('wall_thickness', 'base'), '!=', literal(3)),
+      assertion(query('wall_thickness', 'broken'), '<', literal(0)),
+    );
+    const results = new OcctQueryEvaluator(oc).validateAssertions(
+      formulas,
+      shapes,
+    );
+    expect(results.map((r) => r.passed)).toEqual([false, true]);
+    expect(released).toEqual([0, 1, 2, 3, 0]);
+    expect(scans).toBe(2);
+    expect(solves).toBe(6);
   });
 });

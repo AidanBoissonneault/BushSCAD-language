@@ -107,202 +107,114 @@ export class OcctQueryEvaluator {
     if (expr.kind === 'literal') return expr.value;
     const { fn, args } = expr;
     try {
-      switch (fn) {
-        case 'distance':
-        case 'clearance':
-          return this.evalDistanceQuery(args, shapeMap);
-        case 'bounding_box':
-          return this.evalBoundingBoxQuery(args, shapeMap);
-        case 'volume':
-          return this.evalVolumeQuery(args, shapeMap);
-        case 'wall_thickness':
-          return this.evalWallThicknessQuery(args, shapeMap);
-        case 'face_area':
-          return this.evalFaceAreaQuery(args, shapeMap);
-        default:
-          return null;
+      if (fn === 'distance' || fn === 'clearance') {
+        // Pair queries require two exact names. Only single measurements allow a face suffix.
+        if (args.length < 2) return null;
+        const first = shapeMap.get(args[0]);
+        const second = shapeMap.get(args[1]);
+        return first && second ? this.distance(first, second) : null;
       }
+      const shape = resolveQueryShape(args, shapeMap);
+      return shape ? this.measureShape(fn, shape) : null;
     } catch {
       return null;
     }
   }
 
-  /**
-   * Evaluates distance query for the current OpenCascade build.
-   */
-  private evalDistanceQuery(
-    args: string[],
-    shapeMap: Map<string, OC>,
-  ): number | null {
-    if (args.length < 2) return null;
-    const shapeA = shapeMap.get(args[0]);
-    const shapeB = shapeMap.get(args[1]);
-    if (!shapeA || !shapeB) return null;
-    const oc = this.oc;
-    const dist = new oc.BRepExtrema_DistShapeShape_2(
-      shapeA,
-      shapeB,
-      oc.Extrema_ExtFlag.Extrema_ExtFlag_MIN,
-      oc.Extrema_ExtAlgo.Extrema_ExtAlgo_Grad,
-    );
-    if (!dist.IsDone()) return null;
-    const result = dist.Value();
-    dist.delete();
-    return result;
+  /** Scalar queries use the volume of the enclosing box for bounding_box.
+   * The solid itself can occupy only a fraction of that volume. */
+  private measureShape(fn: string, shape: OC): number | null {
+    switch (fn) {
+      case 'bounding_box': {
+        const b = readShapeBounds(this.oc, shape);
+        return (b.xMax - b.xMin) * (b.yMax - b.yMin) * (b.zMax - b.zMin);
+      }
+      case 'volume':
+      case 'face_area':
+        return this.mass(fn, shape);
+      case 'wall_thickness':
+        return this.wallThickness(shape);
+      default:
+        return null;
+    }
   }
 
-  /**
-   * Evaluates bounding box query for the current OpenCascade build.
-   */
-  private evalBoundingBoxQuery(
-    args: string[],
-    shapeMap: Map<string, OC>,
-  ): number | null {
-    const shape = this.resolveSingleArgShape(args, shapeMap);
-    if (!shape) return null;
-    const b = readShapeBounds(this.oc, shape);
-    return (b.xMax - b.xMin) * (b.yMax - b.yMin) * (b.zMax - b.zMin);
-  }
-
-  /**
-   * Evaluates volume query for the current OpenCascade build.
-   */
-  private evalVolumeQuery(
-    args: string[],
-    shapeMap: Map<string, OC>,
-  ): number | null {
-    return this.evalMassQuery(args, shapeMap, (shape, props) =>
-      this.oc.BRepGProp.VolumeProperties_1(shape, props, 1e-3, false, false),
-    );
-  }
-
-  /**
-   * Evaluates wall thickness query for the current OpenCascade build.
-   */
-  private evalWallThicknessQuery(
-    args: string[],
-    shapeMap: Map<string, OC>,
-  ): number | null {
-    const shape = this.resolveSingleArgShape(args, shapeMap);
-    return shape ? this.computeWallThickness(shape) : null;
-  }
-
-  /**
-   * Evaluates face area query for the current OpenCascade build.
-   */
-  private evalFaceAreaQuery(
-    args: string[],
-    shapeMap: Map<string, OC>,
-  ): number | null {
-    return this.evalMassQuery(args, shapeMap, (shape, props) =>
-      this.oc.BRepGProp.SurfaceProperties_1(shape, props, 1e-3, false),
-    );
-  }
-
-  /**
-   * Evaluates mass query for the current OpenCascade build.
-   */
-  private evalMassQuery(
-    args: string[],
-    shapeMap: Map<string, OC>,
-    fill: (shape: OC, props: OC) => void,
-  ): number | null {
-    const shape = this.resolveSingleArgShape(args, shapeMap);
-    if (!shape) return null;
-    return this.gpropMass((props) => fill(shape, props));
-  }
-
-  /** Resolves the shape named by the first query argument, if present. */
-  private resolveSingleArgShape(
-    args: string[],
-    shapeMap: Map<string, OC>,
-  ): OC | null {
-    if (args.length < 1) return null;
-    return this.resolveArgShape(args[0], shapeMap);
-  }
-
-  /** Computes a GProp mass-based metric (volume or surface area) for a shape. */
-  private gpropMass(fill: (props: OC) => void): number {
+  /** GProp reports either volume or area as mass. Keep the same integration
+   * tolerance for both and release the accumulator even if integration fails. */
+  private mass(fn: 'volume' | 'face_area', shape: OC): number {
     const props = new this.oc.GProp_GProps_1();
-    fill(props);
-    const mass = props.Mass();
-    props.delete();
-    return mass;
+    try {
+      if (fn === 'volume')
+        this.oc.BRepGProp.VolumeProperties_1(shape, props, 1e-3, false, false);
+      else this.oc.BRepGProp.SurfaceProperties_1(shape, props, 1e-3, false);
+      return props.Mass();
+    } finally {
+      props.delete();
+    }
   }
 
-  /**
-   * Resolves arg shape for the current OpenCascade build.
-   */
-  private resolveArgShape(arg: string, shapeMap: Map<string, OC>): OC | null {
-    // Try direct lookup first (part name), then strip face suffix (obj.face → obj)
-    if (shapeMap.has(arg)) return shapeMap.get(arg);
-    const rootName = arg.split('.')[0];
-    return shapeMap.get(rootName) ?? null;
+  /** An unfinished solve has no distance. Its native workspace still needs releasing. */
+  private distance(first: OC, second: OC): number | null {
+    const oc = this.oc;
+    let dist: OC;
+    try {
+      dist = new oc.BRepExtrema_DistShapeShape_2(
+        first,
+        second,
+        oc.Extrema_ExtFlag.Extrema_ExtFlag_MIN,
+        oc.Extrema_ExtAlgo.Extrema_ExtAlgo_Grad,
+      );
+      return dist.IsDone() ? dist.Value() : null;
+    } catch {
+      return null;
+    } finally {
+      dist?.delete();
+    }
   }
 
-  /**
-   * Computes wall thickness for the current OpenCascade build.
-   */
-  private computeWallThickness(shape: OC): number | null {
-    const faces = this.shapeFaces(shape);
-    if (faces.length < 2) return null;
-    const minDist = this.minimumSeparatedFaceDistance(faces);
-    return minDist === Infinity ? null : minDist;
-  }
-
-  /**
-   * Returns shape data for faces using the supplied shape and operation state.
-   */
-  private shapeFaces(shape: OC): OC[] {
+  /** Current() returns owned shape handles. Retain them through the pair scan
+   * and release even a partially collected set if the explorer fails. */
+  private wallThickness(shape: OC): number | null {
     const faces: OC[] = [];
     const explorer = new this.oc.TopExp_Explorer_2(
       shape,
       this.oc.TopAbs_ShapeEnum.TopAbs_FACE,
       this.oc.TopAbs_ShapeEnum.TopAbs_SHAPE,
     );
-    while (explorer.More()) {
-      faces.push(explorer.Current());
-      explorer.Next();
+    try {
+      while (explorer.More()) {
+        faces.push(explorer.Current());
+        explorer.Next();
+      }
+      return this.minimumSeparatedFaceDistance(faces);
+    } finally {
+      explorer.delete();
+      for (const face of faces) face.delete();
     }
-    explorer.delete();
-    return faces;
   }
 
-  /**
-   * Coordinates minimum separated face distance as part of the OpenCascade build pipeline.
-   */
-  private minimumSeparatedFaceDistance(faces: OC[]): number {
-    let minDist = Infinity;
+  /** Touching faces share edges. Ignore separations at or below 0.0001 mm
+   * and keep checking the other pairs if one solve fails. */
+  private minimumSeparatedFaceDistance(faces: OC[]): number | null {
+    let minimum = Infinity;
     for (let i = 0; i < faces.length; i++) {
       for (let j = i + 1; j < faces.length; j++) {
-        minDist = this.updateMinimumFaceDistance(minDist, faces[i], faces[j]);
+        const value = this.distance(faces[i], faces[j]);
+        if (value !== null && value > 1e-4 && value < minimum) minimum = value;
       }
     }
-    return minDist;
+    return minimum === Infinity ? null : minimum;
   }
+}
 
-  /**
-   * Updates minimum face distance for the current OpenCascade build.
-   */
-  private updateMinimumFaceDistance(
-    minDist: number,
-    faceA: OC,
-    faceB: OC,
-  ): number {
-    try {
-      const dist = new this.oc.BRepExtrema_DistShapeShape_2(
-        faceA,
-        faceB,
-        this.oc.Extrema_ExtFlag.Extrema_ExtFlag_MIN,
-        this.oc.Extrema_ExtAlgo.Extrema_ExtAlgo_Grad,
-      );
-      const value = dist.IsDone() ? dist.Value() : null;
-      dist.delete();
-      return value !== null && value > 1e-4 && value < minDist
-        ? value
-        : minDist;
-    } catch {
-      return minDist;
-    }
-  }
+/** Prefer a fully qualified shape before looking for its owning solid. */
+function resolveQueryShape(
+  args: string[],
+  shapeMap: Map<string, OC>,
+): OC | null {
+  if (args.length === 0) return null;
+  const name = args[0];
+  if (shapeMap.has(name)) return shapeMap.get(name);
+  const dot = name.indexOf('.');
+  return dot < 0 ? null : (shapeMap.get(name.slice(0, dot)) ?? null);
 }
