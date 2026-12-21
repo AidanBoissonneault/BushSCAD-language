@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file occt-query-evaluator.ts
- * @purpose Evaluates assertions and shape queries for the OCCT bridge.
- * @last-edited October 6, 2026
- */
-
 import type {
   IRAssert,
   IRAssertExpr,
@@ -14,18 +7,46 @@ import type {
 import { readShapeBounds } from '../drawing/drawing-projection.js';
 import type { OC } from '../bridge/bridge-types.js';
 
-/**
- * Evaluates program assertions and OpenCascade measurements against built shapes.
- * This service owns no geometry; it uses the initialized OCCT instance to read
- * the shape map and produce validation results for the build pipeline.
- */
+type ArithmeticOp = Extract<IRAssertExpr, { kind: 'binary' }>['op'];
+
+const COMPARISONS: Record<
+  IRAssert['op'],
+  (left: number, right: number) => boolean
+> = {
+  '>=': (left, right) => left >= right,
+  '<=': (left, right) => left <= right,
+  '>': (left, right) => left > right,
+  '<': (left, right) => left < right,
+  '==': (left, right) => left === right,
+  '!=': (left, right) => left !== right,
+};
+
+/** A missing measurement or undefined quotient makes the result unknown. */
+function arithmetic(
+  op: ArithmeticOp,
+  left: number | null,
+  right: number | null,
+): number | null {
+  if (left === null || right === null) return null;
+  switch (op) {
+    case '+':
+      return left + right;
+    case '-':
+      return left - right;
+    case '*':
+      return left * right;
+    case '/':
+      return right === 0 ? null : left / right;
+    default:
+      return null;
+  }
+}
+
+/** The build owns the shapes and keeps them alive through validation. */
 export class OcctQueryEvaluator {
-  /** Stores the initialized OpenCascade binding used by all query handlers. */
   constructor(private readonly oc: OC) {}
 
-  /**
-   * Coordinates validate assertions as part of the OpenCascade build pipeline.
-   */
+  /** Keep validation order aligned with the authored assertions, including warnings. */
   validateAssertions(
     program: IRProgram,
     shapeMap: Map<string, OC>,
@@ -33,138 +54,77 @@ export class OcctQueryEvaluator {
     const results: ValidationResult[] = [];
     for (const op of program.ops) {
       if (op.kind !== 'assert') continue;
-      const result = this.evalIRAssert(op, shapeMap);
-      results.push(result);
+      const left = this.evalIRAssertExpr(op.left, shapeMap);
+      const right = this.evalIRAssertExpr(op.right, shapeMap);
+      // Failure requires a known comparison. A missing measurement cannot disprove the assertion.
+      const passed =
+        left === null ||
+        right === null ||
+        (COMPARISONS[op.op]?.(left, right) ?? false);
+      results.push({
+        passed,
+        severity: op.severity,
+        message:
+          op.message ??
+          (op.severity === 'warning'
+            ? 'Assertion warning'
+            : 'Assertion failed'),
+        span: op.span,
+      });
     }
     return results;
   }
 
-  /**
-   * Evaluates IR assert for the current OpenCascade build.
-   */
-  private evalIRAssert(
-    op: IRAssert,
-    shapeMap: Map<string, OC>,
-  ): ValidationResult {
-    const left = this.evalIRAssertExpr(op.left, shapeMap);
-    const right = this.evalIRAssertExpr(op.right, shapeMap);
-    const passed = this.evalAssertComparison(op.op, left, right);
-    // Could not evaluate — treat as passed (no false positive).
-    const defaultMsg =
-      op.severity === 'warning' ? 'Assertion warning' : 'Assertion failed';
-    return {
-      passed,
-      severity: op.severity,
-      message: op.message ?? defaultMsg,
-      span: op.span,
-    };
-  }
-
-  /**
-   * Evaluates assert comparison for the current OpenCascade build.
-   */
-  private evalAssertComparison(
-    op: IRAssert['op'],
-    left: number | null,
-    right: number | null,
-  ): boolean {
-    if (left === null || right === null) return true;
-    const compare = this.assertComparators()[op];
-    return compare ? compare(left, right) : false;
-  }
-
-  /**
-   * Coordinates assert comparators as part of the OpenCascade build pipeline.
-   */
-  private assertComparators(): Record<
-    IRAssert['op'],
-    (left: number, right: number) => boolean
-  > {
-    return {
-      '>=': (left, right) => left >= right,
-      '<=': (left, right) => left <= right,
-      '>': (left, right) => left > right,
-      '<': (left, right) => left < right,
-      '==': (left, right) => left === right,
-      '!=': (left, right) => left !== right,
-    };
-  }
-
-  /**
-   * Evaluates IR assert expr for the current OpenCascade build.
-   */
+  /** Visit both operands in source order, even if a measurement fails.
+   * Postorder evaluation preserves grouping without consuming the call stack. */
   private evalIRAssertExpr(
-    expr: IRAssertExpr,
+    root: IRAssertExpr,
+    shapeMap: Map<string, OC>,
+  ): number | null {
+    if (root.kind !== 'binary') return this.measure(root, shapeMap);
+    const pending: (IRAssertExpr | ArithmeticOp)[] = [root];
+    const values: (number | null)[] = [];
+    while (pending.length > 0) {
+      const expr = pending.pop()!;
+      if (typeof expr === 'string') {
+        const right = values.pop() ?? null;
+        const left = values.pop() ?? null;
+        values.push(arithmetic(expr, left, right));
+      } else if (expr.kind === 'binary') {
+        pending.push(expr.op, expr.right, expr.left);
+      } else {
+        values.push(this.measure(expr, shapeMap));
+      }
+    }
+    return values[0];
+  }
+
+  /** Native query failures leave just that measurement unknown. */
+  private measure(
+    expr: Exclude<IRAssertExpr, { kind: 'binary' }>,
     shapeMap: Map<string, OC>,
   ): number | null {
     if (expr.kind === 'literal') return expr.value;
-    if (expr.kind === 'binary')
-      return this.evalBinaryAssertExpr(expr, shapeMap);
-    if (expr.kind === 'query')
-      return this.evalOcctQuery(expr.fn, expr.args, shapeMap);
-    return null;
-  }
-
-  /**
-   * Evaluates binary assert expr for the current OpenCascade build.
-   */
-  private evalBinaryAssertExpr(
-    expr: Extract<IRAssertExpr, { kind: 'binary' }>,
-    shapeMap: Map<string, OC>,
-  ): number | null {
-    const left = this.evalIRAssertExpr(expr.left, shapeMap);
-    const right = this.evalIRAssertExpr(expr.right, shapeMap);
-    if (left === null || right === null) return null;
-    const evaluate = this.assertBinaryOperators()[expr.op];
-    return evaluate ? evaluate(left, right) : null;
-  }
-
-  /**
-   * Coordinates assert binary operators as part of the OpenCascade build pipeline.
-   */
-  private assertBinaryOperators(): Record<
-    Extract<IRAssertExpr, { kind: 'binary' }>['op'],
-    (left: number, right: number) => number | null
-  > {
-    return {
-      '+': (left, right) => left + right,
-      '-': (left, right) => left - right,
-      '*': (left, right) => left * right,
-      '/': (left, right) => (right !== 0 ? left / right : null),
-    };
-  }
-
-  /**
-   * Evaluates OpenCascade query for the current OpenCascade build.
-   */
-  private evalOcctQuery(
-    fn: string,
-    args: string[],
-    shapeMap: Map<string, OC>,
-  ): number | null {
+    const { fn, args } = expr;
     try {
-      const handler = this.occtQueryHandlers(args, shapeMap)[fn];
-      return handler ? handler() : null;
+      switch (fn) {
+        case 'distance':
+        case 'clearance':
+          return this.evalDistanceQuery(args, shapeMap);
+        case 'bounding_box':
+          return this.evalBoundingBoxQuery(args, shapeMap);
+        case 'volume':
+          return this.evalVolumeQuery(args, shapeMap);
+        case 'wall_thickness':
+          return this.evalWallThicknessQuery(args, shapeMap);
+        case 'face_area':
+          return this.evalFaceAreaQuery(args, shapeMap);
+        default:
+          return null;
+      }
     } catch {
       return null;
     }
-  }
-
-  /**
-   * Coordinates OpenCascade query handlers as part of the OpenCascade build pipeline.
-   */
-  private occtQueryHandlers(
-    args: string[],
-    shapeMap: Map<string, OC>,
-  ): Record<string, () => number | null> {
-    return {
-      distance: () => this.evalDistanceQuery(args, shapeMap),
-      clearance: () => this.evalDistanceQuery(args, shapeMap),
-      bounding_box: () => this.evalBoundingBoxQuery(args, shapeMap),
-      volume: () => this.evalVolumeQuery(args, shapeMap),
-      wall_thickness: () => this.evalWallThicknessQuery(args, shapeMap),
-      face_area: () => this.evalFaceAreaQuery(args, shapeMap),
-    };
   }
 
   /**
