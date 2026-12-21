@@ -1,13 +1,7 @@
-/**
- * @author Aidan Boissonneault
- * @file eval-geometry-assert-ir.ts
- * @purpose Evaluates geometry assert IR for the geometry in evaluator package.
- * @last-edited October 6, 2026
- */
-
 import type {
   AssertStatement,
   Expr,
+  FaceRef,
   IRAssert,
   IRAssertExpr,
 } from '@bushscad/ir';
@@ -19,13 +13,9 @@ import { ALL_GEOMETRY_QUERY_FNS } from './geometry-query-sets.js';
 import { resolveGeometryIdentifier } from './resolve-geometry-identifier.js';
 
 const COMPARISON_OPS = new Set(['>=', '<=', '>', '<', '==', '!=']);
-const ARITHMETIC_OPS = new Set(['+', '-', '*', '/']);
+type ArithmeticOp = Extract<IRAssertExpr, { kind: 'binary' }>['op'];
 
-/**
- * Converts an assertion expression into an IR assertion operation.
- * OCCT-deferred geometry assertions need a compact IR form, while unsupported
- * expression shapes should continue to be ignored by returning null.
- */
+/** Only comparisons and expanded fits have a representation in deferred IR. */
 export function buildIRAssert(
   stmt: AssertStatement,
   ctx: EvalCtx,
@@ -53,80 +43,56 @@ export function buildIRAssert(
 }
 
 /**
- * Handles expr to IR assert expr in the geometry flow.
+ * Lower arithmetic in source order without recursing through long formulas.
+ * Unsupported operators hide their entire subtree, but a missing operand
+ * must not suppress inline object references in its sibling.
  */
-function exprToIRAssertExpr(expr: Expr, ctx: EvalCtx): IRAssertExpr | null {
-  switch (expr.kind) {
-    case 'number':
-      return { kind: 'literal', value: expr.value };
-    case 'unit':
-      // Recursively unwrap unit annotations; OCCT bridge interprets degree values.
-      return exprToIRAssertExpr(expr.value, ctx);
-    case 'identifier':
-      return identifierAssertExpr(expr, ctx);
-    case 'binary':
-      return binaryAssertExpr(expr, ctx);
-    case 'call':
-      return callAssertExpr(expr, ctx);
-    case 'faceRef':
-      // Calls encode a standalone face reference as an argument string.
-      return null;
-    default:
-      return null;
+function exprToIRAssertExpr(root: Expr, ctx: EvalCtx): IRAssertExpr | null {
+  const pending: (Expr | ArithmeticOp)[] = [root];
+  const values: (IRAssertExpr | null)[] = [];
+  while (pending.length > 0) {
+    const expr = pending.pop()!;
+    if (typeof expr === 'string') {
+      const right = values.pop();
+      const left = values.pop();
+      values.push(
+        left && right ? { kind: 'binary', op: expr, left, right } : null,
+      );
+    } else if (expr.kind === 'unit') {
+      pending.push(expr.value);
+    } else if (expr.kind === 'binary' && isArithmetic(expr.op)) {
+      pending.push(expr.op, expr.right, expr.left);
+    } else {
+      values.push(assertLeaf(expr, ctx));
+    }
   }
+  return values[0];
 }
 
-/**
- * Handles identifier assert expr in the geometry flow.
- */
-function identifierAssertExpr(expr: Expr, ctx: EvalCtx): IRAssertExpr | null {
-  if (expr.kind !== 'identifier') return null;
-  const val = ctx.values.get(expr.name);
-  return typeof val === 'number' ? { kind: 'literal', value: val } : null;
+function isArithmetic(op: string): op is ArithmeticOp {
+  return op === '+' || op === '-' || op === '*' || op === '/';
 }
 
-/**
- * Handles binary assert expr in the geometry flow.
- */
-function binaryAssertExpr(expr: Expr, ctx: EvalCtx): IRAssertExpr | null {
-  if (expr.kind !== 'binary' || !ARITHMETIC_OPS.has(expr.op)) return null;
-  const left = exprToIRAssertExpr(expr.left, ctx);
-  const right = exprToIRAssertExpr(expr.right, ctx);
-  if (!left || !right) return null;
-  return {
-    kind: 'binary',
-    op: expr.op as '+' | '-' | '*' | '/',
-    left,
-    right,
-  };
-}
-
-/**
- * Handles call assert expr in the geometry flow.
- */
-function callAssertExpr(expr: Expr, ctx: EvalCtx): IRAssertExpr | null {
-  if (expr.kind !== 'call' || !ALL_GEOMETRY_QUERY_FNS.has(expr.name)) {
+/** Only numeric bindings and named geometry queries can reach the kernel. */
+function assertLeaf(expr: Expr, ctx: EvalCtx): IRAssertExpr | null {
+  if (expr.kind === 'number') return { kind: 'literal', value: expr.value };
+  if (expr.kind === 'identifier') {
+    const value = ctx.values.get(expr.name);
+    return typeof value === 'number' ? { kind: 'literal', value } : null;
+  }
+  if (expr.kind !== 'call' || !ALL_GEOMETRY_QUERY_FNS.has(expr.name))
     return null;
-  }
 
-  const args = resolvedQueryArgs(expr.args, ctx);
-  if (!args) return null;
+  const args: string[] = [];
+  for (const arg of expr.args) {
+    const value = exprArgToString(arg, ctx);
+    if (value !== null) args.push(value);
+  }
+  if (args.length !== expr.args.length) return null;
   return { kind: 'query', fn: expr.name, args };
 }
 
-/**
- * Handles resolved query args in the geometry flow.
- */
-function resolvedQueryArgs(args: Expr[], ctx: EvalCtx): string[] | null {
-  const resolved = args
-    .map((arg) => exprArgToString(arg, ctx))
-    .filter((arg): arg is string => arg !== null);
-  return resolved.length === args.length ? resolved : null;
-}
-
-/**
- * Handles expr arg to string in the geometry flow.
- */
+/** Inline references must emit their objects before the query uses their names. */
 function exprArgToString(expr: Expr, ctx: EvalCtx): string | null {
   if (expr.kind === 'identifier')
     return resolveGeometryIdentifier(expr.name, ctx);
@@ -137,13 +103,8 @@ function exprArgToString(expr: Expr, ctx: EvalCtx): string | null {
     .join('.');
 }
 
-/**
- * Resolves the face data required by the current selector.
- */
 function faceRefSegmentToString(
-  seg: Expr & { kind: 'faceRef' } extends { chain: (infer Segment)[] }
-    ? Segment
-    : never,
+  seg: FaceRef['chain'][number],
   ctx: EvalCtx,
 ): string {
   if (seg.kind === 'name') return resolveGeometryIdentifier(seg.value, ctx);

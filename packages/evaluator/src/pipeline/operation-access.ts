@@ -1,4 +1,9 @@
-import type { IROp, IRPlacement, ResolvedSelectionTarget } from '@bushscad/ir';
+import type {
+  IRAssert,
+  IROp,
+  IRPlacement,
+  ResolvedSelectionTarget,
+} from '@bushscad/ir';
 import {
   staticOperationAccess,
   type OperationStaticAccess,
@@ -56,6 +61,9 @@ const SEMANTIC_TARGET_OUTPUTS = new Set<IROp['kind']>([
 
 /** Editor links need the authored dependencies without a second graph walk for worker scheduling. */
 export function semanticAccess(op: IROp) {
+  // Queries store resolved names only. Their owners enter scheduling below.
+  if (op.kind === 'assert')
+    return { semanticInputs: [], semanticOutputs: [], selections: [] };
   return {
     semanticInputs: semanticInputNames(op),
     semanticOutputs: semanticOutputNames(op),
@@ -70,12 +78,15 @@ export function operationAccess(op: IROp): OperationAccess {
     ...staticOperationAccess(op.kind),
     semanticInputs,
     semanticOutputs,
-    schedulingInputs: unique([
-      ...semanticInputs,
-      ...additionalInputNames(op),
-      ...selections.map(({ target }) => rootName(target.ownerEntity)),
-      ...placementOwnerNames(op),
-    ]),
+    schedulingInputs:
+      op.kind === 'assert'
+        ? unique(assertInputNames(op))
+        : unique([
+            ...semanticInputs,
+            ...additionalInputNames(op),
+            ...selections.map(({ target }) => rootName(target.ownerEntity)),
+            ...placementOwnerNames(op),
+          ]),
     schedulingOutputs: unique([
       ...semanticOutputs,
       ...additionalOutputNames(op),
@@ -132,11 +143,9 @@ function semanticInputNames(op: IROp): string[] {
   return unique(names);
 }
 
-/** Scheduling also depends on references hidden inside queries, tools and support planes. */
+/** Scheduling also depends on references hidden inside tools and support planes. */
 function additionalInputNames(op: IROp): readonly string[] {
   switch (op.kind) {
-    case 'assert':
-      return assertInputNames(op.left, op.right);
     case 'mirror':
       return mirrorPlaneInputNames(op);
     case 'solid_cut':
@@ -179,22 +188,17 @@ function mirrorPlaneInputNames(
 }
 
 /** A query in either branch of an assertion must wait for the bodies it measures. */
-function assertInputNames(
-  ...expressions: readonly (
-    Extract<IROp, { kind: 'assert' }>['left'] | undefined
-  )[]
-): string[] {
+function assertInputNames(op: IRAssert): string[] {
   const names: string[] = [];
-  const visit = (expression: (typeof expressions)[number]): void => {
-    if (!expression) return;
+  const pending = [op.right, op.left];
+  while (pending.length > 0) {
+    const expression = pending.pop()!;
     if (expression.kind === 'query') {
-      names.push(...expression.args.map(rootName));
+      for (const arg of expression.args) names.push(rootName(arg));
     } else if (expression.kind === 'binary') {
-      visit(expression.left);
-      visit(expression.right);
+      pending.push(expression.right, expression.left);
     }
-  };
-  expressions.forEach(visit);
+  }
   return names;
 }
 

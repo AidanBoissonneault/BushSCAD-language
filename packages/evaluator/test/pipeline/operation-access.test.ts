@@ -6,6 +6,7 @@ import type {
 } from '@bushscad/ir';
 import { describe, expect, it } from 'vitest';
 import { operationAccess } from '../../src/index.js';
+import { evalOps } from '../core/test-support.js';
 
 const span = { file: 'access.bscd', line: 3, col: 5 };
 
@@ -102,6 +103,21 @@ describe('operation access classification', () => {
       'bracket',
       'housing',
     ]);
+  });
+
+  it('schedules long deferred formulas in query order without creating selections', () => {
+    const terms = ' + 1'.repeat(12000);
+    const assertion = evalOps(`
+      obj base = cube(5);
+      obj lid = cube(7);
+      obj pin = cube(3);
+      assert(wall_thickness(base)${terms} + volume(lid) > clearance(pin,base));
+    `).find((op) => op.kind === 'assert');
+    expect(assertion).toBeDefined();
+    const access = operationAccess(assertion!);
+    expect(access.schedulingInputs).toEqual(['base', 'lid', 'pin']);
+    expect(access.semanticInputs).toEqual([]);
+    expect(access.selections).toEqual([]);
   });
 
   it('includes dependencies of inline solid-cut tool recipes', () => {

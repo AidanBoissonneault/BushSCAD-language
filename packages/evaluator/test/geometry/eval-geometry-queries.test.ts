@@ -1,5 +1,5 @@
 import type { ASTSourceSpan, Expr, IRAssert } from '@bushscad/ir';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { EvalCtx } from '../../src/core/eval-types.js';
 import {
   buildIRAssert,
@@ -116,6 +116,68 @@ describe('geometry query evaluation', () => {
     expect(
       tryEvalAssertCondition(binary(number(0), '==', identifier('flag')), ctx),
     ).toBe(false);
+  });
+
+  it('keeps units and grouping in deeply nested deferred arithmetic', () => {
+    const ctx = testCtx();
+    let total: Expr = call('volume', [identifier('cube')]);
+    const step: Expr = {
+      kind: 'unit',
+      value: identifier('limit'),
+      unit: 'cm',
+      span,
+    };
+    for (let i = 0; i < 12000; i++) total = binary(step, '-', total);
+    const result = buildIRAssert(
+      {
+        kind: 'assert',
+        condition: binary(number(0), '<', total),
+        message: null,
+        severity: 'error',
+        span,
+      },
+      ctx,
+    );
+    let expr = result?.right;
+    let depth = 0;
+    while (
+      expr?.kind === 'binary' &&
+      expr.op === '-' &&
+      expr.left.kind === 'literal' &&
+      expr.left.value === 10
+    ) {
+      expr = expr.right;
+      depth++;
+    }
+    expect(depth).toBe(12000);
+    expect(expr).toEqual({ kind: 'query', fn: 'volume', args: ['cube_1'] });
+  });
+
+  it('skips unsupported operators and still resolves later operands and arguments in order', () => {
+    const ctx = testCtx();
+    const lookups = vi.spyOn(ctx.names, 'get');
+    const skipped = binary(
+      call('volume', [identifier('hidden')]),
+      '%',
+      number(2),
+    );
+    const invalid = call('clearance', [number(1), identifier('cube')]);
+    const result = buildIRAssert(
+      {
+        kind: 'assert',
+        condition: binary(
+          binary(skipped, '+', invalid),
+          '>',
+          call('volume', [identifier('lid')]),
+        ),
+        message: null,
+        severity: 'error',
+        span,
+      },
+      ctx,
+    );
+    expect(result).toBeNull();
+    expect(lookups.mock.calls).toEqual([['cube'], ['lid']]);
   });
 
   it('builds deferred IR assert query expressions', () => {
