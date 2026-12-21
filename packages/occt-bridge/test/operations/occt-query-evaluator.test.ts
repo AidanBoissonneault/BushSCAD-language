@@ -129,6 +129,51 @@ describe('deferred validation', () => {
 });
 
 describe('native query lifetimes', () => {
+  it('shares successful scalar reads through aliases and starts over on the next build', () => {
+    const shared = {};
+    const shapes = new Map([
+      ['base', shared],
+      ['alias', shared],
+    ]);
+    let volume = 0;
+    const calls: string[] = [];
+    const oc = {
+      GProp_GProps_1: class {
+        value = 0;
+        Mass() {
+          return this.value;
+        }
+        delete() {}
+      },
+      BRepGProp: {
+        VolumeProperties_1(_shape: unknown, props: { value: number }) {
+          calls.push('volume');
+          if (calls.length === 1) throw new Error('retry');
+          props.value = volume;
+        },
+        SurfaceProperties_1(_shape: unknown, props: { value: number }) {
+          calls.push('area');
+          props.value = 2;
+        },
+      },
+    };
+    const checks = program(
+      assertion(query('volume', 'base'), '>', literal(1)),
+      assertion(query('volume', 'alias'), '>', literal(1)),
+      assertion(query('volume', 'base.top'), '>', literal(1)),
+      assertion(query('face_area', 'alias'), '!=', literal(2)),
+    );
+    const evaluator = new OcctQueryEvaluator(oc);
+    expect(
+      evaluator.validateAssertions(checks, shapes).map((r) => r.passed),
+    ).toEqual([true, false, false, false]);
+    volume = 5;
+    expect(
+      evaluator.validateAssertions(checks, shapes).map((r) => r.passed),
+    ).toEqual([true, true, true, false]);
+    expect(calls).toEqual(['volume', 'volume', 'area', 'volume', 'area']);
+  });
+
   it('releases every distance workspace, including failed and incomplete solves', () => {
     const released: string[] = [];
     const oc = {
@@ -155,19 +200,36 @@ describe('native query lifetimes', () => {
       assertion(query('distance', 'unfinished', 'lid'), '<', literal(0)),
       assertion(query('clearance', 'broken', 'lid'), '<', literal(0)),
       assertion(query('distance', 'base', 'lid'), '<', literal(0)),
+      assertion(query('clearance', 'base', 'lid'), '<', literal(0)),
+      assertion(query('distance', 'lid', 'base'), '<', literal(0)),
+      assertion(query('distance', 'unfinished', 'lid'), '<', literal(0)),
       assertion(query('distance', 'base.top', 'lid'), '<', literal(0)),
     );
     const results = new OcctQueryEvaluator(oc).validateAssertions(
       formulas,
       shapes,
     );
-    expect(results.map((r) => r.passed)).toEqual([true, true, false, true]);
-    expect(released).toEqual(['unfinished', 'broken', 'base']);
+    expect(results.map((r) => r.passed)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+    ]);
+    expect(released).toEqual([
+      'unfinished',
+      'broken',
+      'base',
+      'lid',
+      'unfinished',
+    ]);
   });
 
   it('keeps the smallest separated pair and releases faces even after partial traversal', () => {
     const released: number[] = [];
-    const distances = [0, 0.0001, 3, null, 5, 4];
+    const distances = [0, 0.0001, 3, null, 5, 4, 0, 0.0001, 3, 2, 5, 4];
     let scans = 0,
       solves = 0;
     const oc = {
@@ -212,15 +274,17 @@ describe('native query lifetimes', () => {
     ]);
     const formulas = program(
       assertion(query('wall_thickness', 'base'), '!=', literal(3)),
+      assertion(query('wall_thickness', 'base'), '!=', literal(2)),
+      assertion(query('wall_thickness', 'base'), '!=', literal(2)),
       assertion(query('wall_thickness', 'broken'), '<', literal(0)),
     );
     const results = new OcctQueryEvaluator(oc).validateAssertions(
       formulas,
       shapes,
     );
-    expect(results.map((r) => r.passed)).toEqual([false, true]);
-    expect(released).toEqual([0, 1, 2, 3, 0]);
-    expect(scans).toBe(2);
-    expect(solves).toBe(6);
+    expect(results.map((r) => r.passed)).toEqual([false, false, false, true]);
+    expect(released).toEqual([0, 1, 2, 3, 0, 1, 2, 3, 0]);
+    expect(scans).toBe(3);
+    expect(solves).toBe(12);
   });
 });
