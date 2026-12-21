@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file compilation-graph-validation.test.ts
- * @purpose Tests compilation graph validation behavior in the pipeline parallel compilation in compiler package.
- * @last-edited October 6, 2026
- */
-
 import type {
   CompilationGraph,
   CompilationGraphEdge,
@@ -15,9 +8,7 @@ import { validateCompilationGraph } from '../../../src/index.js';
 
 const span = { file: 'invalid-graph.bscd', line: 7, col: 11 };
 
-/**
- * Handles node in the pipeline parallel compilation flow.
- */
+/** Give every invalid example a source location so diagnostics can be traced to the node. */
 function node(
   id: string,
   sourceOrder: number,
@@ -44,16 +35,11 @@ function node(
   };
 }
 
-/**
- * Resolves the edge data required by the current selector.
- */
 function edge(from: string, to: string): CompilationGraphEdge {
   return { id: `${from}-${to}`, from, to, kind: 'shape' };
 }
 
-/**
- * Handles graph in the pipeline parallel compilation flow.
- */
+/** Construct invalid inputs directly without passing through the graph builder. */
 function graph(
   nodes: readonly CompilationGraphNode[],
   edges: readonly CompilationGraphEdge[] = [],
@@ -89,6 +75,57 @@ describe('parallel compilation graph validation', () => {
     );
   });
 
+  it('counts parallel edges separately and reports only the blocked portion in ID order', () => {
+    const edges = [
+      edge('source', 'ready'),
+      { ...edge('source', 'ready'), id: 'second', kind: 'scope' as const },
+      edge('z', 'a'),
+      edge('a', 'z'),
+      edge('a', 'consumer'),
+    ];
+    const diagnostics = validateCompilationGraph(
+      graph(
+        ['z', 'source', 'ready', 'consumer', 'a'].map((id, i) => node(id, i)),
+        edges,
+      ),
+    );
+    expect(diagnostics).toMatchObject([
+      { code: 'cycle', nodeIds: ['a', 'consumer', 'z'] },
+    ]);
+  });
+
+  it('releases a wide set of independent consumers without changing the graph', () => {
+    const consumers = Array.from({ length: 5000 }, (_, i) =>
+      node('item' + i, i + 1),
+    );
+    const input = graph(
+      [node('root', 0), ...consumers],
+      consumers.map((n) => edge('root', n.id)),
+    );
+    expect(validateCompilationGraph(input)).toEqual([]);
+    expect(input.nodes.slice(0, 3).map((n) => n.id)).toEqual([
+      'root',
+      'item0',
+      'item1',
+    ]);
+  });
+
+  it('preserves the first invalid position when a later node precedes an ordered prefix', () => {
+    const input = graph([node('a', 1), node('b', 2), node('c', 0)]);
+    expect(validateCompilationGraph(input)).toMatchObject([
+      { code: 'nondeterministic-order', nodeIds: ['a'] },
+    ]);
+  });
+
+  it('retains the diagnostic boundary of an empty ID in a malformed graph', () => {
+    const input = graph(
+      [node('z', 0), node('a', 1), node('', 2), node('leaf', 3)],
+      [edge('a', ''), edge('z', 'leaf')],
+    );
+    expect(validateCompilationGraph(input)).toMatchObject([
+      { code: 'cycle', nodeIds: ['leaf'] },
+    ]);
+  });
   it('reports cycles and invalid part-version chains', () => {
     const diagnostics = validateCompilationGraph(
       graph(

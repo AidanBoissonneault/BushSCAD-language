@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file validate-compilation-graph.ts
- * @purpose Validates compilation graph for the pipeline parallel compilation in compiler package.
- * @last-edited October 6, 2026
- */
-
 import type {
   CompilationGraph,
   CompilationGraphDiagnostic,
@@ -74,9 +67,7 @@ export function validateCompilationGraph(
   return diagnostics.sort(diagnosticOrder);
 }
 
-/**
- * Handles resource diagnostics in the pipeline parallel compilation flow.
- */
+/** Collect all writers before checking readers, including forward references. */
 function resourceDiagnostics(
   graph: CompilationGraph,
   nodes: ReadonlyMap<string, CompilationGraphNode>,
@@ -163,21 +154,19 @@ function resourceReadDiagnostics(
 
 /** Precomputes the resource dependency keys used by read validation. */
 function resourceEdgeKeys(graph: CompilationGraph): Set<string> {
-  return new Set(
-    graph.edges.map((edge) => `${edge.from}|${edge.to}|${edge.resource ?? ''}`),
-  );
+  const keys = new Set<string>();
+  for (const edge of graph.edges)
+    keys.add(`${edge.from}|${edge.to}|${edge.resource ?? ''}`);
+  return keys;
 }
 
-/**
- * Handles part version diagnostics in the pipeline parallel compilation flow.
- */
+/** Every part mutation reads its immediately preceding revision. */
 function partVersionDiagnostics(
   graph: CompilationGraph,
 ): CompilationGraphDiagnostic[] {
   const diagnostics: CompilationGraphDiagnostic[] = [];
-  for (const node of graph.nodes.filter(
-    (candidate) => candidate.kind === 'part-version',
-  )) {
+  for (const node of graph.nodes) {
+    if (node.kind !== 'part-version') continue;
     const write = node.writes.find((resource) =>
       /^part:.+@\d+$/.test(resource),
     );
@@ -197,16 +186,28 @@ function partVersionDiagnostics(
   return diagnostics;
 }
 
-/**
- * Handles ordering diagnostics in the pipeline parallel compilation flow.
- */
+function sourceOrder(
+  left: CompilationGraphNode,
+  right: CompilationGraphNode,
+): number {
+  return (
+    left.sourceOrder - right.sourceOrder || left.id.localeCompare(right.id)
+  );
+}
+
+/** Already ordered graphs need only a scan. For invalid input report the
+ * first mismatch against the full sort, which may precede the first inversion. */
 function orderingDiagnostics(
   graph: CompilationGraph,
 ): CompilationGraphDiagnostic[] {
-  const sorted = [...graph.nodes].sort(
-    (left, right) =>
-      left.sourceOrder - right.sourceOrder || left.id.localeCompare(right.id),
-  );
+  if (
+    graph.nodes.every(
+      (node, index) =>
+        index === 0 || sourceOrder(graph.nodes[index - 1], node) <= 0,
+    )
+  )
+    return [];
+  const sorted = [...graph.nodes].sort(sourceOrder);
   const mismatch = sorted.findIndex(
     (node, index) => node.id !== graph.nodes[index]?.id,
   );
@@ -222,9 +223,7 @@ function orderingDiagnostics(
   ];
 }
 
-/**
- * Handles cycle diagnostics in the pipeline parallel compilation flow.
- */
+/** Report all blocked IDs, including downstream readers waiting on a cycle. */
 function cycleDiagnostics(
   graph: CompilationGraph,
   nodes: ReadonlyMap<string, CompilationGraphNode>,
@@ -252,40 +251,44 @@ type CycleState = {
 
 /** Builds the incoming-edge counts and outgoing adjacency used by cycle checks. */
 function cycleState(graph: CompilationGraph): CycleState {
-  const incomingEdges = new Map(graph.nodes.map((node) => [node.id, 0]));
+  const incomingEdges = new Map<string, number>();
+  for (const node of graph.nodes) incomingEdges.set(node.id, 0);
   const dependents = new Map<string, string[]>();
   for (const edge of graph.edges) {
     if (!incomingEdges.has(edge.from) || !incomingEdges.has(edge.to)) continue;
     incomingEdges.set(edge.to, (incomingEdges.get(edge.to) ?? 0) + 1);
-    dependents.set(edge.from, [...(dependents.get(edge.from) ?? []), edge.to]);
+    const targets = dependents.get(edge.from);
+    if (targets) targets.push(edge.to);
+    else dependents.set(edge.from, [edge.to]);
   }
   return { incomingEdges, dependents };
 }
 
-/** Counts nodes removable by Kahn's algorithm from the acyclic graph portion. */
+/**
+ * Kahn's algorithm leaves the same blocked nodes regardless of removal order.
+ * Count every edge, including parallel edges, and sort only the final diagnostic.
+ */
 function visitAcyclicNodes(state: CycleState): number {
-  const ready = [...state.incomingEdges]
-    .filter(([, count]) => count === 0)
-    .map(([id]) => id)
-    .sort();
+  const ready: string[] = [];
+  for (const [id, count] of state.incomingEdges)
+    if (count === 0) ready.push(id);
+  // An empty ID terminates the original ordered walk on malformed input.
+  const hasEmptyId = state.incomingEdges.has('');
   let visited = 0;
   while (ready.length > 0) {
-    const id = ready.shift();
+    const id = hasEmptyId ? ready.sort().shift() : ready.pop();
     if (!id) break;
     visited++;
-    for (const dependent of (state.dependents.get(id) ?? []).sort()) {
-      const next = (state.incomingEdges.get(dependent) ?? 0) - 1;
+    for (const dependent of state.dependents.get(id) ?? []) {
+      const next = state.incomingEdges.get(dependent)! - 1;
       state.incomingEdges.set(dependent, next);
       if (next === 0) ready.push(dependent);
     }
-    ready.sort();
   }
   return visited;
 }
 
-/**
- * Handles issue in the pipeline parallel compilation flow.
- */
+/** Keep the node location when possible and isolate diagnostics from graph arrays. */
 function issue(
   code: CompilationGraphDiagnosticCode,
   message: string,
@@ -300,9 +303,7 @@ function issue(
   };
 }
 
-/**
- * Handles diagnostic order in the pipeline parallel compilation flow.
- */
+/** Match diagnostics across graph construction and worker completion orders. */
 function diagnosticOrder(
   left: CompilationGraphDiagnostic,
   right: CompilationGraphDiagnostic,
