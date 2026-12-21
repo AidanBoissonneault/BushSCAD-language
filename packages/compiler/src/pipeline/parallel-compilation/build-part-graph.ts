@@ -6,9 +6,9 @@ import { operationNeedsContinuation } from './operation-continuations.js';
 import {
   canonicalRecipe,
   type CanonicalRecipe,
+  type RecipeContext,
 } from './recipe-canonicalization.js';
 import {
-  dependencyRecipeMap,
   globalName,
   nextEntityResource,
   operationLabel,
@@ -43,7 +43,7 @@ type PartGraphResult = Readonly<{
 type PartGraphContext = {
   assembly: GraphAssembly;
   group: PartGroup;
-  program: IRProgram;
+  recipeContext: RecipeContext;
   options: CompilationGraphOptions;
   producers: Map<string, Producer>;
   revisions: Map<string, number>;
@@ -87,7 +87,12 @@ export function buildPartGraph(input: PartGraphBuildInput): PartGraphResult {
   const context: PartGraphContext = {
     assembly,
     group,
-    program: input.program,
+    recipeContext: {
+      program: input.program,
+      assetDigests: options.assetDigests,
+      // The table grows in source order. Read only the names this recipe uses.
+      dependencyDigest: (name) => input.recipes.get(scoped(group.name, name)),
+    },
     options,
     producers: input.producers,
     revisions: input.revisions,
@@ -166,16 +171,8 @@ function createOperationRecipe(
   op: PartGroup['ops'][number]['op'],
   access: OperationAccess,
 ): { recipe: CanonicalRecipe | null; recipeId: string | undefined } {
-  const dependencyDigests = dependencyRecipeMap(
-    context.group.name,
-    context.recipes,
-  );
   const canonical = access.recipeEligible
-    ? canonicalRecipe(op, {
-        program: context.program,
-        dependencyDigests,
-        assetDigests: context.options.assetDigests,
-      })
+    ? canonicalRecipe(op, context.recipeContext)
     : null;
   const recipe = canonical
     ? {

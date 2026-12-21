@@ -119,6 +119,55 @@ part repeated {
     );
   });
 
+  it('uses the latest recipe in the current part and keeps the name fallback for missing inputs', () => {
+    const span = { file: 'scopes.bscd', line: 1, col: 1 };
+    const sketch = (diameter: number): IROp => ({
+      kind: 'sketch',
+      name: 'p',
+      primitive: { kind: 'circle', diameter },
+      placement: null,
+      span,
+    });
+    const solid = (name: string): IROp => ({
+      kind: 'extrude',
+      objName: name,
+      sketchName: 'p',
+      depth: 2,
+      symmetric: false,
+      wrap: false,
+      from: null,
+      span,
+    });
+    const result = buildCompilationGraph(
+      {
+        baseUnitMm: 1,
+        parts: ['a', 'aa'],
+        ops: [
+          { kind: 'part', name: 'a', color: null, span },
+          sketch(2),
+          solid('first'),
+          sketch(4),
+          solid('second'),
+          { kind: 'part', name: 'aa', color: null, span },
+          solid('early'),
+          sketch(2),
+          solid('late'),
+        ],
+      },
+      { entrypoint: span.file },
+    );
+    const [first, second, early, late] = recipeDigestsFor(
+      result.graph,
+      'extrude',
+    );
+    expect(new Set([first, second, early])).toHaveLength(3);
+    expect(late).toBe(first);
+    const fallback = result.graph.nodes.find(
+      (n) => n.kind === 'recipe' && n.recipeDigest === early,
+    );
+    expect(JSON.parse(fallback!.recipeCanonical!).sketch).toBe('entity:p');
+  });
+
   it('emits deterministic, immutable, and redacted diagnostics views', () => {
     const source = `
 part repeated {

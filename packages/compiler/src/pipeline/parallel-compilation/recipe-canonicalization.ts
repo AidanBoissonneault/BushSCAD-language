@@ -1,25 +1,14 @@
-/**
- * @author Aidan Boissonneault
- * @file recipe-canonicalization.ts
- * @purpose Provides recipe canonicalization behavior for the pipeline parallel compilation in compiler package.
- * @last-edited October 6, 2026
- */
-
 import type { IROp, IRProgram } from '@bushscad/ir';
 import { stableDigest, stableStringify } from './stable-serialization.js';
 
-/**
- * Type used for context for recipe.
- */
+/** Read the current part bindings at the moment an operation is lowered. */
 export type RecipeContext = Readonly<{
   program: Pick<IRProgram, 'baseUnitMm' | 'workplane'>;
-  dependencyDigests: ReadonlyMap<string, string>;
+  dependencyDigest: (name: string) => string | undefined;
   assetDigests?: Readonly<Record<string, string>>;
 }>;
 
-/**
- * Type used for canonical recipe.
- */
+/** Keep the canonical text to verify matches when interning recipes. */
 export type CanonicalRecipe = Readonly<{
   digest: string;
   canonical: string;
@@ -191,7 +180,7 @@ function surfaceRecipeDescriptor(
 
 /** Resolves a dependency to its recipe digest or its named entity fallback. */
 function dependency(name: string, context: RecipeContext): string {
-  return context.dependencyDigests.get(name) ?? `entity:${name}`;
+  return context.dependencyDigest(name) ?? `entity:${name}`;
 }
 
 /** Wraps a canonical value with the cache-safety decision for its source. */

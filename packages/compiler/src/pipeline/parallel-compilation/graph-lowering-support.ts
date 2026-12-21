@@ -1,32 +1,16 @@
-/**
- * @author Aidan Boissonneault
- * @file graph-lowering-support.ts
- * @purpose Provides graph lowering support behavior for the pipeline parallel compilation in compiler package.
- * @last-edited October 6, 2026
- */
-
 import type { IROp, IRPartBoundary } from '@bushscad/ir';
 
-/**
- * Type used for indexed op.
- */
 export type IndexedOp = Readonly<{
   op: Exclude<IROp, IRPartBoundary>;
   index: number;
 }>;
 
-/**
- * Type used for part group.
- */
 export type PartGroup = Readonly<{
   name: string;
   boundary?: IRPartBoundary;
   ops: readonly IndexedOp[];
 }>;
 
-/**
- * Type used for producer.
- */
 export type Producer = Readonly<{
   nodeId: string;
   resource: string;
@@ -57,9 +41,7 @@ export function partitionProgram(ops: readonly IROp[]): PartGroup[] {
   return groups;
 }
 
-/**
- * Handles semantic key in the pipeline parallel compilation flow.
- */
+/** An unrolled operation may share its span with others, so include its flat index. */
 export function semanticKey(
   entrypoint: string,
   partName: string,
@@ -69,9 +51,7 @@ export function semanticKey(
   return `${entrypoint}|${partName}|${index}|${op.kind}|${op.span.file}:${op.span.line}:${op.span.col}`;
 }
 
-/**
- * Dispatches the operation to its matching action handler.
- */
+/** Unnamed operations still need distinct labels in diagnostic output. */
 export function operationLabel(
   op: IROp,
   outputs: readonly string[],
@@ -82,9 +62,7 @@ export function operationLabel(
     : `${op.kind}#${index}`;
 }
 
-/**
- * Handles next entity resource in the pipeline parallel compilation flow.
- */
+/** Each rewrite advances one scoped resource without affecting other parts. */
 export function nextEntityResource(
   partName: string,
   name: string,
@@ -96,31 +74,12 @@ export function nextEntityResource(
   return `entity:${partName}:${name}@${revision}`;
 }
 
-/**
- * Handles dependency recipe map in the pipeline parallel compilation flow.
- */
-export function dependencyRecipeMap(
-  partName: string,
-  recipes: ReadonlyMap<string, string>,
-): Map<string, string> {
-  const result = new Map<string, string>();
-  const prefix = `${partName}:`;
-  for (const [key, digest] of recipes) {
-    if (key.startsWith(prefix)) result.set(key.slice(prefix.length), digest);
-  }
-  return result;
-}
-
-/**
- * Handles scoped in the pipeline parallel compilation flow.
- */
+/** Producers, recipe reads and revisions must agree on the part namespace. */
 export function scoped(partName: string, name: string): string {
   return `${partName}:${name}`;
 }
 
-/**
- * Handles global name in the pipeline parallel compilation flow.
- */
+/** Default-part outputs also participate in global input lookup. */
 export function globalName(name: string): string {
   return `global:${name}`;
 }
