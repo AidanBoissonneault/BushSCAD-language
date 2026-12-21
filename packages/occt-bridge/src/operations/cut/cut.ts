@@ -8,12 +8,8 @@ import { faceFrameFromAx2 } from '../../topology/face-labels.js';
 
 import { parseFaceRef } from '../../core/program-utils.js';
 
-import {
-  makeDefaultAxis,
-  boundsOverlap,
-  readBounds,
-  type Vec3,
-} from '../../core/geometry-utils.js';
+import { makeDefaultAxis, type Vec3 } from '../../core/geometry-utils.js';
+import { boundsOverlap, readBounds } from '../../core/shape-bounds.js';
 
 import { registerPrimitiveNamedEdgesForBody } from '../../topology/primitive-named-edge-labels.js';
 

@@ -8,7 +8,8 @@
 import type { IRThread } from '@bushscad/ir';
 import type { FaceFrame } from '../topology/face-labels.js';
 import type { GroupBuildState, OC } from '../bridge/bridge-types.js';
-import { readBounds, type Vec3 } from '../core/geometry-utils.js';
+import type { Vec3 } from '../core/geometry-utils.js';
+import { readBounds } from '../core/shape-bounds.js';
 import { ax2Axes, crossVec, normalizeVec } from '../topology/frame-utils.js';
 
 /**

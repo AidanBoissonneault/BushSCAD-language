@@ -8,7 +8,7 @@
 import type { IRThread, SourceSpan } from '@bushscad/ir';
 import type { FaceFrame } from '../topology/face-labels.js';
 import type { GroupBuildState, OC } from '../bridge/bridge-types.js';
-import { readBounds } from '../core/geometry-utils.js';
+import { readBounds } from '../core/shape-bounds.js';
 import { occtError } from '../core/occt-errors.js';
 import { applyThreadBoolCut, applyThreadBoolFuse } from './thread-booleans.js';
 import {

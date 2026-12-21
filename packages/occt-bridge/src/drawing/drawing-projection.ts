@@ -1,14 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file drawing-projection.ts
- * @purpose Defines and computes 2D projected drawing geometry from 3D shapes.
- * @last-edited October 6, 2026
- */
-
-/**
- * Edge2 d segment, including x1, y1, x2, and y2.
- */
-
 export type Edge2DSegment = {
   x1: number;
   y1: number;
@@ -16,9 +5,6 @@ export type Edge2DSegment = {
   y2: number;
 };
 
-/**
- * View bounds, including x min, x max, y min, y max, and width.
- */
 export type ViewBounds = {
   xMin: number;
   xMax: number;
@@ -28,9 +14,7 @@ export type ViewBounds = {
   height: number;
 };
 
-/**
- * Dim2 d, including x1, y1, x2, y2, and display value.
- */
+/** Both export formats use the same dimension endpoints and witness lines. */
 export type Dim2D = {
   x1: number;
   y1: number;
@@ -48,9 +32,7 @@ export type Dim2D = {
   w2y2: number;
 };
 
-/**
- * Face2 d polygon, including outer boundary points, inner boundary rings, color, and depth.
- */
+/** Inner rings preserve holes when projected faces are filled. */
 export type Face2DPolygon = {
   outerPoints: [number, number][];
   innerRings: [number, number][][];
@@ -58,21 +40,10 @@ export type Face2DPolygon = {
   depth: number;
 };
 
-/**
- * Shape bounds, including x min, x max, y min, y max, and z min.
- */
-export type ShapeBounds = {
-  xMin: number;
-  xMax: number;
-  yMin: number;
-  yMax: number;
-  zMin: number;
-  zMax: number;
-};
+export { readShapeBounds, type ShapeBounds } from '../core/shape-bounds.js';
 
 export {
   computeViewBounds,
-  readShapeBounds,
   getFacePoint,
   buildExtentDimension,
   buildPointToFaceDimension,

@@ -17,11 +17,10 @@ import { selectOuterFaceEdges } from '../../face-edge-selection.js';
 import { selectSampledOuterLoopEdges } from '../../face-perimeter-loops.js';
 import {
   getEdges,
-  readBounds,
   readEdgeEndpoints,
-  type Bounds,
   type Vec3,
 } from '../../../core/geometry-utils.js';
+import { readBounds, type Bounds } from '../../../core/shape-bounds.js';
 import { sampleEdge } from '../../../drawing/drawing-edge-sampling.js';
 import { crossVec as cross, normalizeVec } from '../../frame-utils.js';
 import { type SourceAttachmentPlane } from '../../source-edge-recovery.js';

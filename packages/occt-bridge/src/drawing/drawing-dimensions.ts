@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file drawing-dimensions.ts
- * @purpose Provides drawing dimensions behavior for the drawing in OpenCascade bridge package.
- * @last-edited October 6, 2026
- */
-
 import type { ViewFace } from '@bushscad/ir';
 import type {
   Dim2D,
@@ -13,13 +6,6 @@ import type {
   ViewBounds,
 } from './drawing-projection.js';
 import { projectPoint } from './drawing-view-geometry.js';
-
-/**
- * Alias for the dynamically loaded OpenCascade bindings, whose generated wrapper API is not
- * fully described by static declarations.
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type OC = any;
 
 const WITNESS_GAP = 1.5;
 const WITNESS_OVERSHOOT = 1.0;
@@ -40,28 +26,6 @@ export function computeViewBounds(edges: Edge2DSegment[]): ViewBounds {
     yMax = Math.max(yMax, e.y1, e.y2);
   }
   return { xMin, xMax, yMin, yMax, width: xMax - xMin, height: yMax - yMin };
-}
-
-/** Read the bounding box of an OCCT shape. */
-export function readShapeBounds(oc: OC, shape: unknown): ShapeBounds {
-  const bbox = new oc.Bnd_Box_1();
-  oc.BRepBndLib.Add(shape, bbox, false);
-  const xMin = { current: 0 },
-    yMin = { current: 0 },
-    zMin = { current: 0 };
-  const xMax = { current: 0 },
-    yMax = { current: 0 },
-    zMax = { current: 0 };
-  bbox.Get(xMin, yMin, zMin, xMax, yMax, zMax);
-  bbox.delete();
-  return {
-    xMin: xMin.current,
-    xMax: xMax.current,
-    yMin: yMin.current,
-    yMax: yMax.current,
-    zMin: zMin.current,
-    zMax: zMax.current,
-  };
 }
 
 /** Get a projected point for a named object face or center. */
@@ -99,9 +63,7 @@ export function getFacePoint(
   return projectPoint(x3, y3, z3, viewFace);
 }
 
-/**
- * Handles v witness in the drawing flow.
- */
+/** The witness line starts clear of the geometry and extends past the dimension. */
 function vWitness(
   geomY: number,
   dimY: number,
@@ -111,9 +73,6 @@ function vWitness(
   return [x, geomY + WITNESS_GAP * dir, x, dimY - WITNESS_OVERSHOOT * dir];
 }
 
-/**
- * Handles h witness in the drawing flow.
- */
 function hWitness(
   geomX: number,
   dimX: number,

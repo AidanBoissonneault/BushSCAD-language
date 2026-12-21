@@ -6,7 +6,8 @@
  */
 
 import type { EdgeSelection, OC } from '../bridge/bridge-types.js';
-import { getEdges, readBounds, type Bounds } from '../core/geometry-utils.js';
+import { getEdges } from '../core/geometry-utils.js';
+import { readBounds, type Bounds } from '../core/shape-bounds.js';
 import { sameTopoShape } from '../topology/shape-equality.js';
 
 const EDGE_MATCH_TOLERANCE = 0.5;

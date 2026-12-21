@@ -23,10 +23,10 @@ import { parseFaceRef } from '../../core/program-utils.js';
 
 import {
   getEdges,
-  readBounds,
   readEdgeEndpoints,
   type Vec3,
 } from '../../core/geometry-utils.js';
+import { readBounds } from '../../core/shape-bounds.js';
 
 import { recordInteractionEdgeSelection } from '../../topology/interaction-selection-counts.js';
 

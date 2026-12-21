@@ -6,10 +6,10 @@ import type { IRRadialExtrude, IRRadialCut, SourceSpan } from '@bushscad/ir';
 
 import {
   getEdges,
-  readBounds,
   readEdgeEndpoints,
   type Vec3,
 } from '../../core/geometry-utils.js';
+import { readBounds } from '../../core/shape-bounds.js';
 
 import {
   ax2Axes,

@@ -55,7 +55,8 @@ import { partitionByPart } from '../core/program-utils.js';
 
 import type { PartGroup } from '../core/program-utils.js';
 
-import { readBounds, type Vec3 } from '../core/geometry-utils.js';
+import type { Vec3 } from '../core/geometry-utils.js';
+import { readBounds } from '../core/shape-bounds.js';
 
 import { type SolidCutToolSource } from '../operations/solid-cut-tools.js';
 

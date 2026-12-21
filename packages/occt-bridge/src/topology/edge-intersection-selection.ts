@@ -7,7 +7,8 @@
 
 import type { ResolvedSelectionTarget } from '@bushscad/ir';
 import type { OC } from '../bridge/bridge-types.js';
-import { getEdges, readBounds } from '../core/geometry-utils.js';
+import { getEdges } from '../core/geometry-utils.js';
+import { readBounds } from '../core/shape-bounds.js';
 import { currentEdgeMembership } from './current-edge-membership.js';
 import type { FaceLabelMap } from './face-labels.js';
 import { registeredNamedEdges } from './sketch-component-selection.js';

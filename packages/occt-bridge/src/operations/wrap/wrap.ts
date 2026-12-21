@@ -6,7 +6,8 @@ import type { IRPrimitive, IRPlacement, SourceSpan } from '@bushscad/ir';
 
 import { parseFaceRef } from '../../core/program-utils.js';
 
-import { readBounds, type Vec3 } from '../../core/geometry-utils.js';
+import type { Vec3 } from '../../core/geometry-utils.js';
+import { readBounds } from '../../core/shape-bounds.js';
 
 import { workplaneFrame } from '../../topology/frame-utils.js';
 

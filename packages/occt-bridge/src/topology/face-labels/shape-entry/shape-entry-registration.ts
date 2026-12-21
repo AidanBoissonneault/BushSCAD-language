@@ -9,7 +9,7 @@ import {
   captureSourceShapeEntry,
   getBounds,
 } from '../selection/selection-resolution.js';
-import { readBounds } from '../../../core/geometry-utils.js';
+import { readBounds } from '../../../core/shape-bounds.js';
 import { type SourceAttachmentPlane } from '../../source-edge-recovery.js';
 import type { OC } from '../../face-placement-transform.js';
 

@@ -4,7 +4,7 @@ import { PatternRadialBridge } from '../pattern-radial/pattern-radial.js';
 
 import type { IRMirror, IRMirrorPlane } from '@bushscad/ir';
 
-import { readBounds } from '../../core/geometry-utils.js';
+import { readBounds } from '../../core/shape-bounds.js';
 
 import type { GroupBuildState, OC } from '../../bridge/bridge-types.js';
 

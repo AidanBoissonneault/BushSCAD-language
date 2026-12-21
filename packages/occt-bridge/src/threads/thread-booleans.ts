@@ -7,7 +7,7 @@
 
 import type { IRThread, SourceSpan } from '@bushscad/ir';
 import type { OC } from '../bridge/bridge-types.js';
-import { readBounds, type Bounds } from '../core/geometry-utils.js';
+import { readBounds, type Bounds } from '../core/shape-bounds.js';
 import { occtError } from '../core/occt-errors.js';
 
 /**

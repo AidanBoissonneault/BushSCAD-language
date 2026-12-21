@@ -8,7 +8,7 @@ import { FaceLabelMap } from '../../topology/face-labels.js';
 
 import { parseFaceRef } from '../../core/program-utils.js';
 
-import { readBounds } from '../../core/geometry-utils.js';
+import { readBounds } from '../../core/shape-bounds.js';
 
 import {
   isOcctError,

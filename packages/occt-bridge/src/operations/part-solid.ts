@@ -7,8 +7,11 @@
 
 import type { MaterialAppearance, SourceSpan } from '@bushscad/ir';
 import type { FaceFrame } from '../topology/face-labels.js';
-import { boundsOverlap, readBounds } from '../core/geometry-utils.js';
-import type { Bounds } from '../core/geometry-utils.js';
+import {
+  boundsOverlap,
+  readBounds,
+  type Bounds,
+} from '../core/shape-bounds.js';
 import type { GroupBuildState, OC } from '../bridge/bridge-types.js';
 import type { SourceAttachmentPlane } from '../topology/source-edge-recovery.js';
 

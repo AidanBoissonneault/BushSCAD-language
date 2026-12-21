@@ -4,7 +4,7 @@ import type {
   IRProgram,
   ValidationResult,
 } from '@bushscad/ir';
-import { readShapeBounds } from '../drawing/drawing-projection.js';
+import { readShapeBounds } from '../core/shape-bounds.js';
 import type { OC } from '../bridge/bridge-types.js';
 
 type ArithmeticOp = Extract<IRAssertExpr, { kind: 'binary' }>['op'];

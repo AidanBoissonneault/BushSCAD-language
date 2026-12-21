@@ -1,7 +1,8 @@
 /** Owns face label and selector contracts for the OCCT topology layer. */
 import { faceEdgePlaneMetrics } from './selection/selection-resolution.js';
 import type { FaceDir, ParsedFaceRef } from '../../core/program-utils.js';
-import { type Bounds, type Vec3 } from '../../core/geometry-utils.js';
+import type { Vec3 } from '../../core/geometry-utils.js';
+import type { Bounds } from '../../core/shape-bounds.js';
 import { type SourceAttachmentPlane } from '../source-edge-recovery.js';
 
 /**
