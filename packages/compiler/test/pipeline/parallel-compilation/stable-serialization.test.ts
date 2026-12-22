@@ -1,3 +1,8 @@
+import {
+  buildCompilationGraph,
+  compilationGraphToJson,
+} from '../../../src/index.js';
+import { compile } from '../test-support.js';
 import { describe, expect, it } from 'vitest';
 import {
   stableDigest,
@@ -39,5 +44,42 @@ describe('canonical graph JSON', () => {
     expect(stableStringify({ missing: undefined, values })).toBe(
       JSON.stringify({ values }),
     );
+  });
+
+  it('lowers a 12000-term sketch to the same canonical recipe and graph bytes', () => {
+    const n = 12000;
+    const source =
+      'sketch p=' + Array<string>(n).fill('rect(4,5)').join(' + ') + ';';
+    const compiled = compile(source);
+    if (!compiled.ok) throw new Error(compiled.errors[0]?.message);
+    const { graph, diagnostics } = buildCompilationGraph(compiled.program, {
+      entrypoint: 'formula.bscd',
+    });
+    expect(diagnostics).toEqual([]);
+    const recipe = graph.nodes.find((node) => node.kind === 'recipe');
+    const rect = '{"height":5,"kind":"rect","width":4}';
+    const expected =
+      '{"baseUnitMm":1,"kind":"sketch","primitive":' +
+      '{"kind":"sketchBoolean","left":'.repeat(n - 1) +
+      rect +
+      (',"op":"add","right":' + rect + '}').repeat(n - 1) +
+      ',"schema":1,"surfaceBound":null,"workplane":"XY"}';
+    expect(recipe?.recipeCanonical).toBe(expected);
+    expect(recipe?.recipeDigest).toBe(stableDigest(expected));
+    expect(compilationGraphToJson(graph)).toContain(JSON.stringify(expected));
+  });
+
+  it('distinguishes shared references from cycles below the native stack limit', () => {
+    const leaf = { z: 'line\n"\\', a: 1 };
+    const values = [leaf, leaf, undefined, NaN];
+    const item = { extra: undefined, values, '10': 'ten', '2': 'two' };
+    let root: unknown = item;
+    for (let i = 0; i < 12000; i++) root = [root];
+    expect(stableStringify(root)).toBe(
+      '['.repeat(12000) + stableStringify(item) + ']'.repeat(12000),
+    );
+    const cyclic: unknown[] = [];
+    cyclic.push(cyclic);
+    expect(() => stableStringify(cyclic)).toThrow(RangeError);
   });
 });
