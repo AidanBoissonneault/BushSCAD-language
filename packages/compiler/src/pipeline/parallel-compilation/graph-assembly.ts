@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file graph-assembly.ts
- * @purpose Provides graph assembly behavior for the pipeline parallel compilation in compiler package.
- * @last-edited October 6, 2026
- */
-
 import type {
   CompilationGraph,
   CompilationGraphEdge,
@@ -14,12 +7,6 @@ import type {
 } from '@bushscad/ir';
 import { stableDigest } from './stable-serialization.js';
 
-/**
- * Derives `NodeDraft` from `Omit< CompilationGraphNode, 'id' | 'dependencies' | 'reads' | 'writes' |
- * 'semanticConsumerIds' | 'state' > & { key: string; reads?: readonly string[]; writes?: readonly
- * string[]; semanticConsumerIds?: readonly string[]; }` to preserve its type relationship in the
- * pipeline parallel compilation layer.
- */
 export type NodeDraft = Omit<
   CompilationGraphNode,
   'id' | 'dependencies' | 'reads' | 'writes' | 'semanticConsumerIds' | 'state'
@@ -30,12 +17,6 @@ export type NodeDraft = Omit<
   semanticConsumerIds?: readonly string[];
 };
 
-/**
- * Derives `MutableNode` from `Omit< CompilationGraphNode, 'dependencies' | 'reads' | 'writes' |
- * 'semanticConsumerIds' > & { dependencies: string[]; reads: string[]; writes: string[];
- * semanticConsumerIds: string[]; }` to preserve its type relationship in the pipeline parallel
- * compilation layer.
- */
 type MutableNode = Omit<
   CompilationGraphNode,
   'dependencies' | 'reads' | 'writes' | 'semanticConsumerIds'
@@ -49,11 +30,12 @@ type MutableNode = Omit<
 /** Accumulates graph nodes and edges before returning a deeply frozen snapshot. */
 export class GraphAssembly {
   private readonly nodes = new Map<string, MutableNode>();
-  private readonly edges = new Map<string, CompilationGraphEdge>();
+  private readonly edges = new Map<
+    string,
+    { key: string; edge: CompilationGraphEdge }
+  >();
 
-  /**
-   * Adds node to its owning collection.
-   */
+  /** A repeated recipe retains its first source position and collects more consumers. */
   addNode(draft: NodeDraft): string {
     const id = graphId(draft.kind, draft.key);
     if (this.nodes.has(id)) return id;
@@ -70,62 +52,54 @@ export class GraphAssembly {
     return id;
   }
 
-  /**
-   * Adds consumer to its owning collection.
-   */
+  /** Consumers can repeat across edges. Freeze normalizes the final list once. */
   addConsumer(nodeId: string, consumerId: string): void {
-    const node = this.requireNode(nodeId);
-    if (!node.semanticConsumerIds.includes(consumerId))
-      node.semanticConsumerIds.push(consumerId);
+    const node = this.nodes.get(nodeId);
+    if (!node) throw new Error(`Unknown compilation graph node '${nodeId}'.`);
+    node.semanticConsumerIds.push(consumerId);
   }
 
-  /**
-   * Adds edge to its owning collection.
-   */
+  /** The full edge identity also determines export order. Retain that key
+   * to avoid rebuilding it for every sort comparison. */
   addEdge(
     from: string,
     to: string,
     kind: CompilationGraphEdgeKind,
     resource?: string,
   ): void {
-    const id = graphId('edge', `${from}|${to}|${kind}|${resource ?? ''}`);
+    const key = `${from}|${to}|${kind}|${resource ?? ''}`;
+    const id = graphId('edge', key);
     if (this.edges.has(id)) return;
-    this.edges.set(id, {
+    const edge = Object.freeze({
       id,
       from,
       to,
       kind,
       ...(resource ? { resource } : {}),
     });
-    this.recordDependency(from, to);
-    if (resource) this.recordResourceAccess(from, to, resource);
+    this.edges.set(id, { key, edge });
+    const target = this.nodes.get(to);
+    target?.dependencies.push(from);
+    if (resource) {
+      this.nodes.get(from)?.writes.push(resource);
+      target?.reads.push(resource);
+    }
   }
 
-  /**
-   * Checks whether the input has node.
-   */
   hasNode(nodeId: string): boolean {
     return this.nodes.has(nodeId);
   }
 
-  /**
-   * Handles freeze in the pipeline parallel compilation flow.
-   */
+  /** Snapshot mutable node lists before later lowering can append more edges. */
   freeze(
     entrypoint: string,
     partDependencies: readonly CompilationPartDependency[],
     outputNodeId: string,
   ): CompilationGraph {
-    const nodes = [...this.nodes.values()]
-      .sort(
-        (left, right) =>
-          left.sourceOrder - right.sourceOrder ||
-          left.id.localeCompare(right.id),
-      )
-      .map((node) => freezeNode(node));
+    const nodes = [...this.nodes.values()].sort(sourceOrder).map(freezeNode);
     const edges = [...this.edges.values()]
-      .sort((left, right) => edgeKey(left).localeCompare(edgeKey(right)))
-      .map((edge) => Object.freeze({ ...edge }));
+      .sort((left, right) => left.key.localeCompare(right.key))
+      .map(({ edge }) => edge);
     return Object.freeze({
       version: 1 as const,
       entrypoint,
@@ -142,67 +116,40 @@ export class GraphAssembly {
       outputNodeId,
     });
   }
-
-  /**
-   * Handles require node in the pipeline parallel compilation flow.
-   */
-  private requireNode(nodeId: string): MutableNode {
-    const node = this.nodes.get(nodeId);
-    if (!node) throw new Error(`Unknown compilation graph node '${nodeId}'.`);
-    return node;
-  }
-
-  /**
-   * Adds the source node to the target's dependencies when both nodes exist.
-   */
-  private recordDependency(from: string, to: string): void {
-    const target = this.nodes.get(to);
-    if (target && !target.dependencies.includes(from))
-      target.dependencies.push(from);
-  }
-
-  /**
-   * Records the write and read implied by an edge's shared resource.
-   */
-  private recordResourceAccess(
-    from: string,
-    to: string,
-    resource: string,
-  ): void {
-    const source = this.nodes.get(from);
-    const target = this.nodes.get(to);
-    if (source && !source.writes.includes(resource))
-      source.writes.push(resource);
-    if (target && !target.reads.includes(resource)) target.reads.push(resource);
-  }
 }
 
-/**
- * Handles graph ID in the pipeline parallel compilation flow.
- */
+/** Validation and production must break ties between authored operations identically. */
+export function sourceOrder(
+  left: CompilationGraphNode,
+  right: CompilationGraphNode,
+): number {
+  return (
+    left.sourceOrder - right.sourceOrder || left.id.localeCompare(right.id)
+  );
+}
+
+/** Include the node kind in both the visible prefix and the stable identity. */
 export function graphId(kind: string, key: string): string {
   return `${kind}:${stableDigest(`${kind}|${key}`)}`;
 }
 
 /**
- * Handles freeze node in the pipeline parallel compilation flow.
+ * Membership is only observed after assembly. Normalize names here so
+ * large sets of consumers need no linear scan for each edge insertion.
  */
+function frozenNames(values: string[]): readonly string[] {
+  if (values.length < 2) return Object.freeze([...values]);
+  return Object.freeze([...new Set(values)].sort());
+}
+
+/** A snapshot may share immutable edge objects but never a growing node list. */
 function freezeNode(node: MutableNode): CompilationGraphNode {
   return Object.freeze({
     ...node,
     ...(node.span ? { span: Object.freeze({ ...node.span }) } : {}),
-    dependencies: Object.freeze([...new Set(node.dependencies)].sort()),
-    reads: Object.freeze([...new Set(node.reads)].sort()),
-    writes: Object.freeze([...new Set(node.writes)].sort()),
-    semanticConsumerIds: Object.freeze(
-      [...new Set(node.semanticConsumerIds)].sort(),
-    ),
+    dependencies: frozenNames(node.dependencies),
+    reads: frozenNames(node.reads),
+    writes: frozenNames(node.writes),
+    semanticConsumerIds: frozenNames(node.semanticConsumerIds),
   });
-}
-
-/**
- * Resolves the edge data required by the current selector.
- */
-function edgeKey(edge: CompilationGraphEdge): string {
-  return `${edge.from}|${edge.to}|${edge.kind}|${edge.resource ?? ''}`;
 }

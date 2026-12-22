@@ -144,7 +144,6 @@ function addPartOperation(
   const access = operationAccess(op);
   const outputs = access.schedulingOutputs;
   const key = semanticKey(context.options.entrypoint, group.name, op, index);
-  const semanticId = graphId(access.role, key);
   const { recipe, recipeId } = createOperationRecipe(context, op, access);
   const outputResources = outputs.map((name) =>
     nextEntityResource(group.name, name, context.revisions),
@@ -156,7 +155,6 @@ function addPartOperation(
     access,
     outputs,
     outputResources,
-    semanticId,
     key,
     recipe,
   );
@@ -196,7 +194,6 @@ function addOperationNode(
   access: OperationAccess,
   outputs: readonly string[],
   outputResources: readonly string[],
-  semanticId: string,
   key: string,
   recipe: CanonicalRecipe | null,
 ): string {
@@ -216,7 +213,9 @@ function addOperationNode(
     estimatedCost: access.estimatedCost,
     ...(recipe ? { recipeDigest: recipe.digest } : {}),
     writes:
-      outputResources.length > 0 ? outputResources : [`intent:${semanticId}`],
+      outputResources.length > 0
+        ? outputResources
+        : [`intent:${graphId(access.role, key)}`],
   });
 }
 

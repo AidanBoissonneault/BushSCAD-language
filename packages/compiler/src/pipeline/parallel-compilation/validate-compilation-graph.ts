@@ -5,6 +5,7 @@ import type {
   CompilationGraphNode,
   SourceSpan,
 } from '@bushscad/ir';
+import { sourceOrder } from './graph-assembly.js';
 
 const FALLBACK_SPAN: SourceSpan = {
   file: '(compilation-graph)',
@@ -184,15 +185,6 @@ function partVersionDiagnostics(
       );
   }
   return diagnostics;
-}
-
-function sourceOrder(
-  left: CompilationGraphNode,
-  right: CompilationGraphNode,
-): number {
-  return (
-    left.sourceOrder - right.sourceOrder || left.id.localeCompare(right.id)
-  );
 }
 
 /** Already ordered graphs need only a scan. For invalid input report the
