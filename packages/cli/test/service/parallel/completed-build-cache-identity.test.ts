@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { completedBuildCacheIdentity } from '../../../src/service/parallel/completed-build-cache-identity.js';
-import type { ParallelBuildTask } from '../../../src/service/parallel/worker-protocol.js';
+import { sampleBuildTask } from '../../fixtures/worker-tasks.js';
 import { deepAssertion } from '../../fixtures/deep-assertion.js';
 
 describe('completedBuildCacheIdentity', () => {
   it('includes the entire deferred formula in a deep program identity', () => {
-    const task = sampleTask();
+    const task = sampleBuildTask();
     const assertion = deepAssertion(12_000);
     task.program.ops.push(assertion);
     const first = completedBuildCacheIdentity(task);
@@ -22,7 +22,7 @@ describe('completedBuildCacheIdentity', () => {
   });
 
   it('ignores scheduler identity but includes output-affecting build inputs', () => {
-    const task = sampleTask();
+    const task = sampleBuildTask();
     const first = completedBuildCacheIdentity(task);
     const schedulerOnlyChange = completedBuildCacheIdentity({
       ...task,
@@ -53,37 +53,3 @@ describe('completedBuildCacheIdentity', () => {
     ).not.toBe(first.digest);
   });
 });
-
-/** Supplies a worker task with binary assets for key-sensitivity checks. */
-function sampleTask(): Omit<ParallelBuildTask, 'taskId'> {
-  return {
-    partName: 'base_plate',
-    sourceIndex: 0,
-    autoColorOffset: 0,
-    program: {
-      ops: [],
-      parts: ['base_plate'],
-      baseUnitMm: 1,
-      interaction: {
-        version: 1,
-        entrypoint: 'model.bscd',
-        entities: [],
-        effects: [],
-        references: [],
-        topology: [],
-      },
-    },
-    assets: {
-      fonts: [
-        {
-          name: 'test',
-          sourcePath: '/fonts/test.ttf',
-          fsPath: '/fonts/test.ttf',
-          data: new Uint8Array([1, 2, 3]),
-        },
-      ],
-      shapes: [],
-    },
-    trace: false,
-  };
-}

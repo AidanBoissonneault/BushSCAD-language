@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file persistent-worker-pool.ts
- * @purpose Provides persistent worker pool behavior for the service parallel in cli package.
- * @last-edited October 6, 2026
- */
-
 import { fork, type ChildProcess } from 'node:child_process';
 import type { OcctTraceEvent } from '@bushscad/ir';
 import type {
@@ -16,12 +9,17 @@ import type {
   ParallelExportTask,
   ParallelPoolStatus,
   ParallelWorkerMessage,
+  ParallelWorkerRequest,
 } from './worker-protocol.js';
 import {
   PoolExecutionRecorder,
   type PoolExecutionMetrics,
 } from './pool-execution-metrics.js';
-import { type PoolTaskOutput, type WorkerSlot } from './pool-worker-slot.js';
+import type {
+  PendingPoolTask,
+  PoolTaskOutput,
+  WorkerSlot,
+} from './pool-worker-slot.js';
 import { createPoolStatus } from './pool-status.js';
 import { forwardSchedulerTrace } from '../tracing/scheduler-trace-identity.js';
 import { sourceMappedWorkerError } from './worker-errors.js';
@@ -38,9 +36,6 @@ export class PersistentOcctWorkerPool {
   );
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
 
-  /**
-   * Initializes the `PersistentOcctWorkerPool` instance with the values supplied by its caller.
-   */
   constructor(
     private readonly desiredWorkers: number,
     private readonly onStatus?: (status: ParallelPoolStatus) => void,
@@ -62,7 +57,11 @@ export class PersistentOcctWorkerPool {
     onTrace?: (event: OcctTraceEvent) => void,
   ): Promise<ParallelBuildOutput[]> {
     return this.runAcrossReadySlots(tasks, (slot, task) =>
-      this.runBuildTask(slot, task, onTrace),
+      this.dispatchTask<ParallelBuildOutput>(
+        slot,
+        { kind: 'build', task: { ...task, taskId: this.nextTaskId++ } },
+        onTrace,
+      ),
     );
   }
 
@@ -74,7 +73,15 @@ export class PersistentOcctWorkerPool {
   ): Promise<ParallelComponentOutput[]> {
     return this.runAcrossReadySlots(
       tasks,
-      (slot, task) => this.runComponentTask(slot, task, onTrace),
+      (slot, task) =>
+        this.dispatchTask<ParallelComponentOutput>(
+          slot,
+          {
+            kind: 'prepare-component',
+            task: { ...task, taskId: this.nextTaskId++ },
+          },
+          onTrace,
+        ),
       onComplete,
     );
   }
@@ -85,23 +92,13 @@ export class PersistentOcctWorkerPool {
   ): Promise<ParallelExportOutput> {
     const [slot] = await this.waitForReadyWorkers();
     if (!slot) throw new Error('No parallel OCCT worker is ready.');
-    this.clearIdleTimer();
-    const taskId = this.nextTaskId++;
-    slot.state = 'busy';
-    this.publishStatus();
     const recorder = new PoolExecutionRecorder();
     const dispatchedAt = recorder.dispatch();
     try {
-      const output = await new Promise<ParallelExportOutput>(
-        (resolve, reject) => {
-          slot.pending = {
-            taskId,
-            resolve: (value) => resolve(value as ParallelExportOutput),
-            reject,
-          };
-          slot.process.send?.({ kind: 'export', task: { ...task, taskId } });
-        },
-      );
+      const output = await this.dispatchTask<ParallelExportOutput>(slot, {
+        kind: 'export',
+        task: { ...task, taskId: this.nextTaskId++ },
+      });
       recorder.complete(dispatchedAt, output);
       return output;
     } finally {
@@ -115,7 +112,7 @@ export class PersistentOcctWorkerPool {
   }
 
   /**
-   * Handles snapshot in the service parallel flow.
+   * Report the current worker counts without exposing process handles.
    */
   snapshot(): ParallelPoolStatus {
     return createPoolStatus(
@@ -127,7 +124,7 @@ export class PersistentOcctWorkerPool {
   }
 
   /**
-   * Releases the owned resources held by this object.
+   * Prevent worker restarts before rejecting pending work and closing IPC.
    */
   dispose(): void {
     this.disposed = true;
@@ -140,7 +137,7 @@ export class PersistentOcctWorkerPool {
   }
 
   /**
-   * Handles spawn slot in the service parallel flow.
+   * Advanced IPC keeps geometry buffers typed across the process boundary.
    */
   private spawnSlot(): void {
     const workerProcess: ChildProcess = fork(
@@ -172,7 +169,7 @@ export class PersistentOcctWorkerPool {
   }
 
   /**
-   * Handles the worker message event.
+   * Startup, progress and completion messages have different ownership rules.
    */
   private onWorkerMessage(
     slot: WorkerSlot,
@@ -183,6 +180,8 @@ export class PersistentOcctWorkerPool {
         slot.startupMs = message.startupMs;
         this.updateSlotMemory(slot, message.workerRssBytes);
         slot.state = 'ready';
+        this.publishStatus();
+        this.scheduleIdleShutdown();
         break;
       case 'trace':
         forwardSchedulerTrace(slot, message.taskId, message.event);
@@ -190,22 +189,22 @@ export class PersistentOcctWorkerPool {
       case 'result':
       case 'component-result':
       case 'export-result':
-        this.updateSlotMemory(slot, message.output.workerRssBytes);
-        this.finishTask(slot, () => slot.pending?.resolve(message.output));
+        this.finishTask(slot, message.output.taskId, (pending) => {
+          this.updateSlotMemory(slot, message.output.workerRssBytes);
+          pending.resolve(message.output);
+        });
         break;
       case 'error':
-        this.finishTask(slot, () =>
-          slot.pending?.reject(
+        this.finishTask(slot, message.taskId, (pending) =>
+          pending.reject(
             sourceMappedWorkerError(message.message, message.span),
           ),
         );
     }
-    this.publishStatus();
-    if (message.kind === 'ready') this.scheduleIdleShutdown();
   }
 
   /**
-   * Handles the worker exit event.
+   * Only unexpected exits need a replacement OCCT runtime.
    */
   private onWorkerExit(slot: WorkerSlot): void {
     slot.pending?.reject(new Error(`Parallel OCCT worker ${slot.id} exited.`));
@@ -216,17 +215,24 @@ export class PersistentOcctWorkerPool {
   }
 
   /**
-   * Completes task and records its final state.
+   * Delayed messages and send callbacks cannot release a newer owner's slot.
    */
-  private finishTask(slot: WorkerSlot, settle: () => void): void {
-    settle();
+  private finishTask(
+    slot: WorkerSlot,
+    taskId: number,
+    settle: (task: PendingPoolTask) => void,
+  ): void {
+    const pending = slot.pending;
+    if (pending?.taskId !== taskId) return;
+    settle(pending);
     slot.pending = undefined;
     slot.state = 'ready';
     this.scheduleIdleShutdown();
+    this.publishStatus();
   }
 
   /**
-   * Waits for for ready workers to reach the requested state.
+   * Let compilation begin as soon as any worker has initialized OCCT.
    */
   private async waitForReadyWorkers(): Promise<WorkerSlot[]> {
     this.warm();
@@ -239,59 +245,36 @@ export class PersistentOcctWorkerPool {
   }
 
   /**
-   * Runs build task and returns its result.
-   */
-  private runBuildTask(
-    slot: WorkerSlot,
-    task: Omit<ParallelBuildTask, 'taskId'>,
-    onTrace?: (event: OcctTraceEvent) => void,
-  ): Promise<ParallelBuildOutput> {
-    return this.dispatchTask(slot, task.sourceIndex, onTrace, (taskId) => {
-      slot.process.send?.({ kind: 'build', task: { ...task, taskId } });
-    });
-  }
-
-  /**
-   * Runs component task and returns its result.
-   */
-  private runComponentTask(
-    slot: WorkerSlot,
-    task: Omit<ParallelComponentTask, 'taskId'>,
-    onTrace?: (event: OcctTraceEvent) => void,
-  ): Promise<ParallelComponentOutput> {
-    return this.dispatchTask(slot, task.sourceIndex, onTrace, (taskId) => {
-      slot.process.send?.({
-        kind: 'prepare-component',
-        task: { ...task, taskId },
-      });
-    });
-  }
-
-  /**
-   * Registers shared pending-task state before sending work to a worker.
-   *
-   * Why: build and component requests share task identity, status, and trace
-   * handling, so dispatch must establish that lifecycle in one place.
+   * Register ownership before sending. Serialization can throw immediately,
+   * while a channel error may arrive after another task has claimed the slot.
    */
   private dispatchTask<TOutput extends PoolTaskOutput>(
     slot: WorkerSlot,
-    sourceIndex: number,
-    onTrace: ((event: OcctTraceEvent) => void) | undefined,
-    send: (taskId: number) => void,
+    request: Exclude<ParallelWorkerRequest, { kind: 'shutdown' }>,
+    onTrace?: (event: OcctTraceEvent) => void,
   ): Promise<TOutput> {
     this.clearIdleTimer();
-    const taskId = this.nextTaskId++;
+    const { taskId } = request.task;
     slot.state = 'busy';
     this.publishStatus();
     return new Promise((resolve, reject) => {
       slot.pending = {
         taskId,
-        sourceIndex,
+        sourceIndex:
+          'sourceIndex' in request.task ? request.task.sourceIndex : undefined,
         resolve: (output) => resolve(output as TOutput),
         reject,
         onTrace,
       };
-      send(taskId);
+      const sent = (error: Error | null): void => {
+        if (error)
+          this.finishTask(slot, taskId, (pending) => pending.reject(error));
+      };
+      try {
+        slot.process.send(request, sent);
+      } catch (error) {
+        sent(error instanceof Error ? error : new Error(String(error)));
+      }
     });
   }
 
@@ -309,7 +292,7 @@ export class PersistentOcctWorkerPool {
     const recorder = new PoolExecutionRecorder();
     let nextIndex = 0;
     /**
-     * Runs slot and returns its result.
+     * Each worker accepts its next task only after completing the previous one.
      */
     const runSlot = async (slot: WorkerSlot): Promise<void> => {
       while (nextIndex < tasks.length) {
@@ -333,7 +316,7 @@ export class PersistentOcctWorkerPool {
   }
 
   /**
-   * Updates slot memory while preserving unrelated state.
+   * Compute the peak from simultaneous measurements across the pool.
    */
   private updateSlotMemory(slot: WorkerSlot, rssBytes: number): void {
     slot.rssBytes = rssBytes;
@@ -344,14 +327,14 @@ export class PersistentOcctWorkerPool {
   }
 
   /**
-   * Handles aggregate worker rss bytes in the service parallel flow.
+   * Include every current worker in the session memory estimate.
    */
   private aggregateWorkerRssBytes(): number {
     return this.slots.reduce((total, slot) => total + slot.rssBytes, 0);
   }
 
   /**
-   * Handles publish status in the service parallel flow.
+   * Avoid computing telemetry when no status consumer is attached.
    */
   private publishStatus(): void {
     this.onStatus?.(this.snapshot());
