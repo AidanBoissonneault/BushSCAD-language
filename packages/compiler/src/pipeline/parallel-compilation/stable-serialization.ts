@@ -1,10 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @file stable-serialization.ts
- * @purpose Provides stable serialization behavior for the pipeline parallel compilation in compiler package.
- * @last-edited October 6, 2026
- */
-
 /** Serializes JSON-compatible data with recursively sorted object keys. */
 export function stableStringify(value: unknown, indentation = 0): string {
   return JSON.stringify(canonicalValue(value), null, indentation);
@@ -24,23 +17,27 @@ export function stableDigest(value: unknown): string {
   return `${hex(first)}${hex(second)}`;
 }
 
-/**
- * Handles canonical value in the pipeline parallel compilation flow.
- */
+/** A canonical snapshot keeps recipe identities and diagnostic bytes stable
+ * even when different producers construct equivalent records in different orders. */
 function canonicalValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonicalValue);
   if (!value || typeof value !== 'object') return value;
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, child]) => child !== undefined)
-    .sort(([left], [right]) => left.localeCompare(right));
-  return Object.fromEntries(
-    entries.map(([key, child]) => [key, canonicalValue(child)]),
-  );
+  if (Array.isArray(value)) return value.map(canonicalValue);
+  const record = value as Record<string, unknown>;
+  // Preserve __proto__ as a data property instead of invoking its inherited setter.
+  const result: Record<string, unknown> = Object.hasOwn(record, '__proto__')
+    ? Object.create(null)
+    : {};
+  for (const key of Object.keys(record).sort(compareKeys)) {
+    const child = record[key];
+    if (child !== undefined) result[key] = canonicalValue(child);
+  }
+  return result;
 }
 
-/**
- * Handles hex in the pipeline parallel compilation flow.
- */
+function compareKeys(left: string, right: string): number {
+  return left.localeCompare(right);
+}
+
 function hex(value: number): string {
   return (value >>> 0).toString(16).padStart(8, '0');
 }
