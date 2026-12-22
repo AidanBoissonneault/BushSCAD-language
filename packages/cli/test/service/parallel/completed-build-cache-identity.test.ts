@@ -1,8 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { completedBuildCacheIdentity } from '../../../src/service/parallel/completed-build-cache-identity.js';
 import type { ParallelBuildTask } from '../../../src/service/parallel/worker-protocol.js';
+import { deepAssertion } from '../../fixtures/deep-assertion.js';
 
 describe('completedBuildCacheIdentity', () => {
+  it('includes the entire deferred formula in a deep program identity', () => {
+    const task = sampleTask();
+    const assertion = deepAssertion(12_000);
+    task.program.ops.push(assertion);
+    const first = completedBuildCacheIdentity(task);
+    let leaf = assertion.left;
+    while (leaf.kind === 'binary') leaf = leaf.left;
+    if (leaf.kind !== 'query') throw new Error('Missing nested query');
+    expect(first.canonical).toContain(JSON.stringify(leaf));
+    leaf.args[0] = 'other';
+    const second = completedBuildCacheIdentity(task);
+    expect(second.canonical).toBe(
+      first.canonical.replace('["body"]', '["other"]'),
+    );
+    expect(second.digest).not.toBe(first.digest);
+  });
+
   it('ignores scheduler identity but includes output-affecting build inputs', () => {
     const task = sampleTask();
     const first = completedBuildCacheIdentity(task);

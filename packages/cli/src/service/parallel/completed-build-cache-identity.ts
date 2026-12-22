@@ -7,6 +7,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { stringifyProgramData } from '../../dto/json.js';
 import type { ParallelBuildTask } from './worker-protocol.js';
 
 /** Exact build identity used by the disk-backed completed-output cache. */
@@ -19,7 +20,7 @@ export type CompletedBuildCacheIdentity = {
 export function completedBuildCacheIdentity(
   task: Omit<ParallelBuildTask, 'taskId'>,
 ): CompletedBuildCacheIdentity {
-  const canonical = JSON.stringify({
+  const canonical = stringifyProgramData({
     version: 1,
     partName: task.partName,
     autoColorOffset: task.autoColorOffset,
