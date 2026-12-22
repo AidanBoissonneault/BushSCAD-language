@@ -1,8 +1,3 @@
-/**
- * @author Aidan Boissonneault
- * @purpose Resolves Node-side font assets for compiler programs.
- * @last-edited October 6, 2026
- */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
@@ -39,34 +34,32 @@ export function resolveNodeFonts(
   assets: CompileAssets,
   workspaceRoot: string,
 ): void {
-  const requested = requestedFontFamilies(program);
-  if (requested.size === 0) return;
-  const workspaceFonts = indexFontDirectories([workspaceRoot]);
-  const resolved = new Map<string, string>();
-  for (const value of requested) {
-    const selection = selectFont(value, workspaceFonts, installedFontIndex);
-    if (selection) resolved.set(value, selection);
-  }
+  const words = wordsInReverseOrder(program);
+  if (!words.length) return;
+  // The first occurrence sets the asset's name and position in the output.
+  words.reverse();
+  const resolved = selectedFontPaths(words, workspaceRoot);
   if (resolved.size === 0) return;
 
   const assetsByPath = new Map(
     assets.fonts.map((asset) => [asset.sourcePath, asset]),
   );
-  visitProgramPrimitives(program, (primitive) => {
-    if (primitive.kind !== 'word' || typeof primitive.font !== 'string') return;
+  for (const primitive of words) {
+    // A reused word may have been resolved by an earlier occurrence.
+    if (typeof primitive.font !== 'string') continue;
     const sourcePath = resolved.get(primitive.font);
     if (!sourcePath) {
       primitive.font = genericFamilyFromStack(primitive.font) ?? primitive.font;
-      return;
+      continue;
     }
     let asset = assetsByPath.get(sourcePath);
     if (!asset) {
-      const name = selectedFamilyName(primitive.font, sourcePath);
+      const data = new Uint8Array(readFileSync(sourcePath));
       asset = {
-        name,
+        name: selectedFamilyName(primitive.font, data),
         sourcePath,
         fsPath: resolvedFontFsPath(sourcePath),
-        data: new Uint8Array(readFileSync(sourcePath)),
+        data,
       };
       assets.fonts.push(asset);
       assetsByPath.set(sourcePath, asset);
@@ -77,7 +70,7 @@ export function resolveNodeFonts(
       sourcePath: asset.sourcePath,
       fsPath: asset.fsPath,
     };
-  });
+  }
 }
 
 /** Parses an ordered CSS `font-family` value, including quoted family names. */
@@ -108,49 +101,62 @@ export function cssFontFamilies(value: string): string[] {
     .filter(Boolean);
 }
 
-/**
- * Handles requested font families in the platform node flow.
- */
-function requestedFontFamilies(program: IRProgram): Set<string> {
-  const values = new Set<string>();
-  visitProgramPrimitives(program, (primitive) => {
-    if (primitive.kind === 'word' && typeof primitive.font === 'string')
-      values.add(primitive.font);
-  });
-  return values;
-}
+type WordPrimitive = Extract<IRPrimitive, { kind: 'word' }>;
 
 /**
- * Handles visit program primitives in the platform node flow.
+ * Boolean expressions associate to the left. Visiting the right operand first
+ * keeps the pending stack small even for long chains. Walk the operations in
+ * the same direction so a single reversal restores source order.
  */
-function visitProgramPrimitives(
-  program: IRProgram,
-  visitor: (primitive: IRPrimitive) => void,
-): void {
-  for (const op of program.ops) {
-    if (op.kind === 'sketch') visitPrimitive(op.primitive, visitor);
+function wordsInReverseOrder(program: IRProgram): WordPrimitive[] {
+  const words: WordPrimitive[] = [];
+  const pending: IRPrimitive[] = [];
+  for (let index = program.ops.length - 1; index >= 0; index--) {
+    const op = program.ops[index];
+    if (op.kind !== 'sketch') continue;
+    let primitive = op.primitive;
+    let depth = 0;
+    while (true) {
+      switch (primitive.kind) {
+        case 'sketchBoolean':
+          pending[depth++] = primitive.left;
+          primitive = primitive.right;
+          continue;
+        case 'sketchAt':
+        case 'sketchAlias':
+          primitive = primitive.primitive;
+          continue;
+        case 'word':
+          words.push(primitive);
+      }
+      if (!depth) break;
+      primitive = pending[--depth];
+    }
   }
+  return words;
 }
 
-/**
- * Handles visit primitive in the platform node flow.
- */
-function visitPrimitive(
-  primitive: IRPrimitive,
-  visitor: (primitive: IRPrimitive) => void,
-): void {
-  visitor(primitive);
-  if (primitive.kind === 'sketchAlias' || primitive.kind === 'sketchAt')
-    visitPrimitive(primitive.primitive, visitor);
-  else if (primitive.kind === 'sketchBoolean') {
-    visitPrimitive(primitive.left, visitor);
-    visitPrimitive(primitive.right, visitor);
+/** Index the workspace only for unresolved families and look each stack up once. */
+function selectedFontPaths(
+  words: WordPrimitive[],
+  workspaceRoot: string,
+): Map<string, string> {
+  const families = new Set<string>();
+  for (const word of words) {
+    if (typeof word.font === 'string') families.add(word.font);
   }
+  const resolved = new Map<string, string>();
+  if (!families.size) return resolved;
+  const workspaceFonts = indexFontDirectories([workspaceRoot]);
+  for (const value of families) {
+    const selection = selectFont(value, workspaceFonts, installedFontIndex);
+    if (selection) resolved.set(value, selection);
+  }
+  return resolved;
 }
 
-/**
- * Selects font according to the supplied filters.
- */
+/** Workspace files take precedence. A generic family terminates the search
+ * before any later fallback can select a machine-specific outline. */
 function selectFont(
   value: string,
   workspace: Map<string, string>,
@@ -167,9 +173,7 @@ function selectFont(
   return undefined;
 }
 
-/**
- * Handles generic family from stack in the platform node flow.
- */
+/** Preserve the first supported generic fallback for unresolved words. */
 function genericFamilyFromStack(value: string): string | undefined {
   for (const family of cssFontFamilies(value)) {
     const generic = GENERIC_FAMILIES.get(normalizeFamily(family));
@@ -178,11 +182,9 @@ function genericFamilyFromStack(value: string): string | undefined {
   return undefined;
 }
 
-/**
- * Returns the selected family name from the current operation.
- */
-function selectedFamilyName(value: string, path: string): string {
-  const names = fontFamilyNames(readFileSync(path));
+/** Match the authored spelling against the very bytes sent to OCCT. */
+function selectedFamilyName(value: string, data: Uint8Array): string {
+  const names = fontFamilyNames(data);
   return (
     cssFontFamilies(value).find((family) =>
       names.some((name) => normalizeFamily(name) === normalizeFamily(family)),
@@ -192,9 +194,7 @@ function selectedFamilyName(value: string, path: string): string {
   );
 }
 
-/**
- * Handles resolved font fs path in the platform node flow.
- */
+/** Different host directories can contain files with the same basename. */
 function resolvedFontFsPath(path: string): string {
   const digest = createHash('sha256').update(path).digest('hex').slice(0, 12);
   return `/fonts/resolved/${digest}${extname(path).toLowerCase()}`;
